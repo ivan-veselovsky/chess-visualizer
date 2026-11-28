@@ -143,13 +143,16 @@ import SavedGames from "./friend/SavedGames";
 import { describeEnding } from "./friend/ending";
 import { friendlyGameName } from "./friend/gameName";
 import PlayerName, { Flower } from "./friend/PlayerName";
+import LiveControls from "./friend/LiveControls";
 import { useFriendGame } from "./friend/useFriendGame";
 import type { Heatmap, Settings } from "./settings";
 import { OPPONENT_CHOOSES } from "../../worker/protocol";
 import type { ColorChoice, Terms } from "../../worker/protocol";
 import { PRESETS, STARTING_PRESET } from "./presets";
 import { boardSide, setBoardSide } from "./boardSide";
-import { actionFor, ariaCombo, describeCombo, isLiveAction, loadBindings, saveBindings, type KeyBindings } from "./keyBindings";
+import { actionFor, ariaCombo, describeCombo, isLiveAction, isViewAction, loadBindings, saveBindings, type KeyBindings } from "./keyBindings";
+import { boardsOnlyMode, setBoardsOnlyMode } from "./boardsOnly";
+import { fullScreenAvailable, isFullScreen, onFullScreenChange, toggleFullScreen } from "./fullScreen";
 import ExitIcon from "./ExitIcon";
 import { settingsSide, type Orientation } from "../visualization/geometry";
 import { loadSettings } from "./settingsStore";
@@ -397,6 +400,20 @@ export default function App() {
   const [layoutMode] = useState(layoutModeFromLocation);
   /* Whether that layout may run the page on past the window's foot; kept in this browser. */
   const [scrolling, setScrolling] = useState(allowScrolling);
+  /*
+    Whether the page has the screen: as the browser says, since Esc, or the
+    browser's own way out, gives it back without asking the page. See
+    `fullScreen.ts`.
+  */
+  const [fullScreen, setFullScreen] = useState(isFullScreen);
+  useEffect(() => onFullScreenChange(() => setFullScreen(isFullScreen())), []);
+  /* Boards only — no panel, the boards the whole page — or the panel with them: see `boardsOnly.ts`. */
+  const [boardsOnly, setBoardsOnly] = useState(boardsOnlyMode);
+  const toggleBoardsOnly = () =>
+    setBoardsOnly((was) => {
+      setBoardsOnlyMode(!was);
+      return !was;
+    });
   /* What the layout is weighed by, and whether the dialog they are set in is open: see `LayoutParams`. */
   const [params, setParams] = useState(layoutParams);
   const [paramsOpen, setParamsOpen] = useState(false);
@@ -2887,8 +2904,8 @@ export default function App() {
          `keyBindings.ts`. A combination none of them has is somebody else's —
          Alt+← is the browser's Back — and is left alone. */
       const action = actionFor(keys, event);
-      /* The live game's keys are the live game's: see below. */
-      if (action === null || isLiveAction(action)) {
+      /* The live game's keys are the live game's, and the page's are its own: see below. */
+      if (action === null || isLiveAction(action) || isViewAction(action)) {
         return;
       }
       if (document.querySelector("dialog[open]") !== null) {
@@ -3050,6 +3067,14 @@ export default function App() {
       if (phase.kind !== "playing" || phase.over !== null) {
         return;
       }
+      /* A draw's answers, only while the opponent's offer stands: at any other time the key is nobody's. */
+      if (action === "acceptDraw" || action === "declineDraw") {
+        if (phase.drawOffered !== null && phase.drawOffered !== phase.you) {
+          event.preventDefault();
+          game.answerDraw(action === "acceptDraw");
+        }
+        return;
+      }
       event.preventDefault();
       if (action === "resign") {
         game.resign();
@@ -3070,11 +3095,58 @@ export default function App() {
   }, [liveGameOn, keys]);
 
   /*
+    The page's own keys: full screen and boards only, on and off. At any time, whatever is on
+    the board — it is the way back to the panel without the pointer — but not
+    in a field being typed in, nor under a dialog, nor held down.
+  */
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) {
+        return;
+      }
+      const action = actionFor(keys, event);
+      if (action === null || !isViewAction(action)) {
+        return;
+      }
+      if (document.querySelector("dialog[open]") !== null || keyboardIsOn(event.target)) {
+        return;
+      }
+      event.preventDefault();
+      if (action === "fullScreen") {
+        /* A key is enough for the browser to grant it, as a click is. */
+        if (fullScreenAvailable()) {
+          toggleFullScreen();
+        }
+        return;
+      }
+      /* As `toggleBoardsOnly`, written out: a state setter is the one thing an effect may hold without listing it. */
+      setBoardsOnly((was) => {
+        setBoardsOnlyMode(!was);
+        return !was;
+      });
+    };
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, [keys]);
+
+  /*
     Which army is at which end of the board as it stands. The names follow the
     board rather than the players, so turning it round moves them with it.
   */
   const nearSide: Color = side === "black" ? "b" : "w";
   const farSide: Color = nearSide === "w" ? "b" : "w";
+  /*
+    Whether the opponent is on the line, for the dot before "In play": as the
+    Live tab's light has it — not known while this end's own line is down,
+    since the far end is only ever knowable through it.
+  */
+  const opponentLight = friend.link.mine ? friend.link.theirs : null;
+  const opponentLightSaid =
+    opponentLight === null
+      ? "Whether your opponent is connected cannot be known while you are not"
+      : opponentLight
+        ? "Your opponent is connected"
+        : "Your opponent is not connected";
 
   /*
     A finished game remembers itself, once, at the moment it finishes — while
@@ -3609,7 +3681,8 @@ export default function App() {
     twoBoard ? 2 : 1,
     menBars,
     { bar: barEms, bottomRow: atAGame ? DEFAULT_METRICS.bottomRow : nearFlowerReachEm, params },
-    panelMeasured
+    panelMeasured,
+    !boardsOnly
   );
   const { tabbed, drawn } = usePanelLeast(panelRooms, tabsArrived, (measured) =>
     setPanelMeasured((was) =>
@@ -3680,6 +3753,10 @@ export default function App() {
            them and the page grows a scroller. The shape of the page is
            decided here, in one class, rather than in each part of it. */
         twoBoard ? "app-two-up" : "",
+        /* Nothing but the boards: the panel hidden, though kept — its tabs,
+           what is typed in them and where they were scrolled to, all there
+           when it is back. See `boardsOnly.ts`. */
+        boardsOnly ? "app-boards-only" : "",
         /* Whatever moves by itself holds still while frames are being made:
            see `.app-exporting`. */
         exporting ? "app-exporting" : "",
@@ -3765,6 +3842,37 @@ export default function App() {
         )}
         {/* New tabs throughout: the stash and the game on the board are held
             in memory alone, and navigating away would take them with it. */}
+        {/* Full screen, on and off, before boards only: the page asking for
+            the screen, where the browser lets it — see `fullScreen.ts`. */}
+        {fullScreenAvailable() && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={fullScreen}
+            className="header-link full-screen-toggle"
+            title={`The page on the whole screen, with no browser round it — Esc gives it back too (${describeCombo(keys.fullScreen)})`}
+            aria-keyshortcuts={ariaCombo(keys.fullScreen)}
+            onClick={toggleFullScreen}
+          >
+            <span className="header-switch" aria-hidden="true" />
+            Full screen
+          </button>
+        )}
+        {/* Boards only, on and off: by the links, as a thing about the page
+            rather than the game; and by its key, which is the way back to the
+            panel without the pointer. */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={boardsOnly}
+          className="header-link boards-only-toggle"
+          title={`Nothing but the boards — the panel hidden, the boards as large as the window lets them be (${describeCombo(keys.boardsOnly)})`}
+          aria-keyshortcuts={ariaCombo(keys.boardsOnly)}
+          onClick={toggleBoardsOnly}
+        >
+          <span className="header-switch" aria-hidden="true" />
+          Boards only
+        </button>
         <a
           className="header-link sponsor-link"
           href="https://github.com/sponsors/ivan-veselovsky"
@@ -3889,7 +3997,12 @@ export default function App() {
                           </span>
                         )}
                         <span className="player-in-play">
-                          <span className="player-live" aria-hidden="true" />
+                          <span
+                            className={`player-live${opponentLight === null ? " player-live-unknown" : opponentLight ? "" : " player-live-down"}`}
+                            role="img"
+                            title={opponentLightSaid}
+                            aria-label={opponentLightSaid}
+                          />
                           In play
                         </span>
                       </>
@@ -4058,6 +4171,39 @@ export default function App() {
                   name={named?.names[nearSide] ?? ""}
                   color={nearSide}
                   mine={named?.mine === nearSide}
+                  /* The live game's controls, after the name at this end
+                     whoever it is: the row under the boards is where they
+                     are always to be found. See `LiveControls`. */
+                  controls={
+                    friend.phase.kind === "playing" && friend.phase.over === null ? (
+                      <LiveControls
+                        phase={friend.phase}
+                        keys={keys}
+                        takeback={takeback}
+                        undoTakeback={undoTakeback}
+                        onTakeBack={friend.takeBack}
+                        onUndoTakeBack={friend.undoTakeBack}
+                        onOfferDraw={friend.offerDraw}
+                        onAnswerDraw={friend.answerDraw}
+                        onResign={friend.resign}
+                      />
+                    ) : boardsOnly && friend.phase.kind === "playing" && friend.notice?.from === "opponent" ? (
+                      /* And once it is over, what the opponent did to end
+                         it — "Alice has resigned." — where the controls
+                         were, with no panel to say it in. In the title's
+                         colour, as the Live tab says it; let go of by a
+                         click, as there. */
+                      <span className="player-controls">
+                        <span
+                          className="live-question-text from-opponent player-news"
+                          role="status"
+                          onClick={friend.dismissNotice}
+                        >
+                          {friend.notice.text}
+                        </span>
+                      </span>
+                    ) : null
+                  }
                   toMove={atAGame && turnNow === nearSide}
                   turn={atAGame ? turnNow : null}
                   locked={atAGame && turnLocked}

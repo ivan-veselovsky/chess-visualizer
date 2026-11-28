@@ -31,6 +31,11 @@ interface PlayerNameProps {
    * — see `.player-name-line`.
    */
   lined?: boolean;
+  /**
+   * The live game's controls, after the name: in place of the middle and the
+   * end of the row, which on this side are empty. See `LiveControls`.
+   */
+  controls?: ReactNode;
 }
 
 /**
@@ -56,6 +61,7 @@ export default function PlayerName({
   result = null,
   position = null,
   lined = false,
+  controls = null,
 }: PlayerNameProps) {
   return (
     <p className={lined ? "player-name player-name-line" : "player-name"}>
@@ -95,8 +101,14 @@ export default function PlayerName({
       </span>
       {/* The middle of the row and the end of it, both empty on the near side
           and on a board that is nobody's game. */}
-      <span className="player-result">{result}</span>
-      <span className="player-position">{position}</span>
+      {controls !== null ? (
+        controls
+      ) : (
+        <>
+          <span className="player-result">{result}</span>
+          <span className="player-position">{position}</span>
+        </>
+      )}
     </p>
   );
 }
@@ -107,7 +119,15 @@ export default function PlayerName({
  * says whose move it is — the board editor's switch for it — says it with the
  * same flower the names do.
  */
-export function Flower({ color, open, turn = null }: { color: Color; open: boolean; turn?: Color | null }) {
+export function Flower({
+  color,
+  open,
+  turn = null,
+}: {
+  color: Color;
+  open: boolean;
+  turn?: Color | null;
+}) {
   const flower = (
     <svg
       className={`player-color player-color-${color}${open ? " player-color-turn" : ""}`}

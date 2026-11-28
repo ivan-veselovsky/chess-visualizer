@@ -3223,5 +3223,67 @@ console.log("\nWhat the admin is shown of a game\n");
     pgnOf({ ...record, moves: ["e4", "e4"] }, null, "x") === null);
 }
 
+console.log("\nBoards only: no panel, the boards the whole page\n");
+{
+  const EPS = 1e-9;
+  const shapes = [
+    { aspect: 950 / 1400, boards: 2, bars: 2, w: 1400 },
+    { aspect: 1080 / 1920, boards: 1, bars: 1, w: 1920 },
+    { aspect: 800 / 360, boards: 2, bars: 2, w: 360 },
+    { aspect: 3, boards: 1, bars: 0, w: 390 },
+    { aspect: 0.3, boards: 2, bars: 2, w: 2400 },
+  ];
+  const inputOf = (shape, panel, scrollable = true) => ({
+    aspect: shape.aspect, scrollable, boards: shape.boards, bars: shape.bars, minEm: minEmFor(shape.w), panel,
+  });
+  const trouble = [];
+  for (const shape of shapes) {
+    const alone = layout(inputOf(shape, false));
+    const panelled = layout(inputOf(shape, true));
+    const tag = JSON.stringify(shape);
+    if (alone.panelPlace !== "none" || alone.panel.w !== 0 || alone.panel.h !== 0) trouble.push(`${tag}: a panel`);
+    if (alone.scrolls || alone.height > shape.aspect + EPS || alone.width > 1 + EPS) trouble.push(`${tag}: the page scrolls`);
+    if (alone.group.y + alone.group.h > shape.aspect + EPS || alone.group.x + alone.group.w > 1 + EPS) trouble.push(`${tag}: the group past the window`);
+    if (alone.boards[0].w < panelled.boards[0].w - EPS) trouble.push(`${tag}: boards smaller than with the panel`);
+    if (regionsOf(alone).some(({ name }) => name === "panel")) trouble.push(`${tag}: a panel region`);
+  }
+  check("with no panel, whatever the window: no panel, nothing scrolling though the page may, nothing past the window, boards no smaller than with it",
+    trouble.length === 0, trouble.join("; "));
+  /* Two boards on a desktop have the panel under them, which takes from their height: without it, they are larger. */
+  const desk = layout(inputOf(shapes[0], false));
+  const deskPanelled = layout(inputOf(shapes[0], true));
+  check("two boards on a desktop take the room the panel had under them",
+    deskPanelled.panelPlace === "below" ? desk.boards[0].w > deskPanelled.boards[0].w : desk.boards[0].w >= deskPanelled.boards[0].w,
+    `${desk.boards[0].w} vs ${deskPanelled.boards[0].w}, the panel ${deskPanelled.panelPlace}`);
+
+  /* The stacking still weighed: a tall phone, two boards. With stacking free they go one over the other; dear enough, side by side. */
+  const tall = inputOf(shapes[2], false);
+  const free = layout({ ...tall, metrics: { params: { stack: 0 } } });
+  const dear = layout({ ...tall, metrics: { params: { stack: 1000 } } });
+  check("two boards on a tall phone: one over the other where stacking costs nothing, side by side where it costs a great deal",
+    free.flow === "column" && dear.flow === "row", `${free.flow} ${dear.flow}`);
+  const branches = new Map();
+  const chosen = layout(tall, branches);
+  const best = Math.max(...[...branches.values()].map(({ worth }) => worth));
+  check("and as ever, of the two the one worth the more by the one worth there is",
+    branches.size === 2 && branches.get(`none none ${chosen.flow}`).worth === best, JSON.stringify([...branches.keys()]));
+}
+
+console.log("\nThe keys for full screen, boards only and a draw's answers\n");
+{
+  const keys = defaultBindings(false);
+  check("boards only on B, a draw accepted on A and declined on D",
+    keys.boardsOnly.key === "b" && keys.acceptDraw.key === "a" && keys.declineDraw.key === "d" &&
+      [keys.boardsOnly, keys.acceptDraw, keys.declineDraw].every((each) => !each.ctrl && !each.alt && !each.shift && !each.meta));
+  check("no two actions share a key, on a Mac or not",
+    [defaultBindings(false), defaultBindings(true)].every((all) => {
+      const said = Object.values(all).map((each) => JSON.stringify(each));
+      return new Set(said).size === said.length;
+    }));
+  check("and B, pressed, asks for boards only", actionFor(keys, { key: "b", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === "boardsOnly");
+  check("and F, on its own, for full screen", keys.fullScreen.key === "f" && !keys.fullScreen.shift &&
+    actionFor(keys, { key: "f", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === "fullScreen");
+}
+
 console.log(`\n  ${passed} passed, ${failed} failed${failures.length === 0 ? "" : `: ${failures.join(", ")}`}\n`);
 process.exit(failed === 0 ? 0 : 1);

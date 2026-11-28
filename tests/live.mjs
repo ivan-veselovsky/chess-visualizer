@@ -414,6 +414,58 @@ await bob.locator(".invite-question button", { hasText: "Decline" }).click({ tim
 const declined = await until(async () => ({ said: await notice(alice), ok: /Bob declined your draw offer/.test((await notice(alice)) ?? "") }));
 check("and when it is declined, she is told", declined.ok, String(declined.said));
 
+/* ---- The row under the boards: the live game's controls, and the opponent's light ---- */
+
+const underRow = (page) =>
+  page.evaluate(() => {
+    const controls = document.querySelector(".player-controls");
+    const row = controls?.closest(".player-name") ?? null;
+    return {
+      buttons: controls === null ? [] : [...controls.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()),
+      question: document.querySelector(".player-controls.live-question .live-question-text")?.textContent ?? null,
+      titles: controls === null ? [] : [...controls.querySelectorAll("button")].map((b) => b.title),
+      lights: [...document.querySelectorAll(".player-live")].map((c) => c.getAttribute("class")),
+      flowerLights: document.querySelectorAll(".player-color circle:not(.player-disc)").length,
+      height: row === null ? null : Math.round(row.getBoundingClientRect().height * 10) / 10,
+    };
+  });
+const aliceRow = await underRow(alice);
+check("under the boards, after her name: Alice's draw and resign, there with the panel shown too",
+  aliceRow.buttons.includes("Suggest draw") && aliceRow.buttons.includes("Resign"), JSON.stringify(aliceRow));
+check("the draw's icon in the title's colour, and the flag red, here and on the Live tab alike",
+  (await colourOf(alice, '.player-controls button[aria-label="Suggest draw"] svg')) === blue &&
+    (await colourOf(alice, ".invite-actions .live-control-livery svg")) === blue &&
+    (await colourOf(alice, '.player-controls button[aria-label="Resign"] svg')) === "rgb(198, 40, 40)" &&
+    (await colourOf(alice, ".invite-actions .live-control-resign svg")) === "rgb(198, 40, 40)");
+check("each saying what it is and its key",
+  ["Suggest draw (2)", "Resign (Shift + R)", ...(aliceRow.buttons.includes("Takeback") ? ["Takeback (Backspace)"] : [])]
+    .every((title) => aliceRow.titles.includes(title)), JSON.stringify(aliceRow.titles));
+check("and before \"In play\", one dot, green: Bob is on the line — and nothing in the flowers",
+  aliceRow.lights.length === 1 && aliceRow.lights[0] === "player-live" && aliceRow.flowerLights === 0,
+  JSON.stringify({ lights: aliceRow.lights, flowerLights: aliceRow.flowerLights }));
+const bobBefore = await underRow(bob);
+await alice.locator(".invite-notice").click({ timeout: 2000 }).catch(() => undefined);
+await alice.locator('.player-controls button[aria-label="Suggest draw"]').click({ timeout: 5000 });
+const asked = await until(async () => {
+  const row = await underRow(bob);
+  return { row, ok: row.question !== null };
+});
+check("offered from that row, the question takes Bob's: who offers it, and its two answers",
+  asked.ok && /Alice offers a draw/.test(asked.row.question) && asked.row.buttons.join() === "Accept the draw,Decline", JSON.stringify(asked.row));
+check("both answers in the title's colour, words and all",
+  (await colourOf(bob, '.player-controls button[aria-label="Accept the draw"]')) === blue &&
+    (await colourOf(bob, ".player-controls .live-answer:not([aria-label])")) === blue);
+check("and the row is no taller for it: the boards do not move", asked.row.height === bobBefore.height,
+  `${bobBefore.height} → ${asked.row.height}`);
+await key(bob, "d");
+const answered = await until(async () => ({
+  said: await notice(alice),
+  row: await underRow(bob),
+  ok: /Bob declined your draw offer/.test((await notice(alice)) ?? "") && (await underRow(bob)).question === null,
+}));
+check("declined by its key, D: she is told, and his row has its buttons back", answered.ok,
+  JSON.stringify({ said: answered.said, row: answered.row }));
+
 
 /* ---- Looking back through the game while it is played ---- */
 
@@ -486,6 +538,18 @@ const resigned = await until(async () => ({
     (await alice.locator(".invite-actions button", { hasText: /^Resign$/ }).count()) === 0,
 }));
 check("Bob resigns by Shift+R, and Alice's game is over", resigned.ok, JSON.stringify(resigned));
+check("and she is told so, in the title's colour", (await notice(alice)) === "Bob has resigned." && (await colourOf(alice, ".invite-notice")) === blue,
+  `${await notice(alice)} / ${await colourOf(alice, ".invite-notice")}`);
+check("while Bob, who resigned, is told nothing of the kind", (await notice(bob)) === null, String(await notice(bob)));
+/* With the panel put away — boards only, by B — the row under her board says it. */
+await key(alice, "b");
+const underNews = await until(async () => {
+  const said = await alice.evaluate(() => document.querySelector(".player-controls .player-news")?.textContent ?? null);
+  return { said, ok: said === "Bob has resigned." };
+});
+check("and with boards only, in the row under her board, in the same colour",
+  underNews.ok && (await colourOf(alice, ".player-news")) === blue, JSON.stringify({ said: underNews.said, colour: await colourOf(alice, ".player-news") }));
+await key(alice, "b");
 
 /* ---- A game read in, then a game from the list: asked to stash first ---- */
 

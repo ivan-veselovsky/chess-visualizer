@@ -486,7 +486,7 @@ export default function GameDetails({
             <div className="board-controls invite-actions">
               <button
                 type="button"
-                className="reset-button"
+                className="reset-button live-control-resign"
                 title={withKey("Give the game up", "resign")}
                 aria-keyshortcuts={ariaCombo(keys.resign)}
                 onClick={onResign}
@@ -496,7 +496,7 @@ export default function GameDetails({
               </button>
               <button
                 type="button"
-                className="reset-button"
+                className="reset-button live-control-livery"
                 /* Not while a draw is on the table, whoever put it there.
                    Mine is with the opponent and offering it again says nothing;
                    theirs is a question, and the answer to a question is not to
@@ -519,7 +519,7 @@ export default function GameDetails({
               {phase.terms.takebacks > 0 && (
                 <button
                   type="button"
-                  className="reset-button controls-end"
+                  className="reset-button controls-end live-control-livery"
                   disabled={!canTakeBack}
                   title={withKey(takebackReason, "takeback")}
                   aria-keyshortcuts={ariaCombo(keys.takeback)}
@@ -536,7 +536,7 @@ export default function GameDetails({
               {phase.terms.takebacks > 0 && undoTakeBack !== null && (
                 <button
                   type="button"
-                  className="reset-button"
+                  className="reset-button live-control-livery"
                   disabled={!undoTakeBack.can}
                   title={withKey(undoTakeBack.why, "undoTakeback")}
                   aria-keyshortcuts={ariaCombo(keys.undoTakeback)}

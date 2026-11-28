@@ -663,6 +663,95 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
       JSON.stringify(first));
     check("and stays so, rather than laid out over and over",
       JSON.stringify(then.page) === JSON.stringify(first.page) && then.fits === first.fits, JSON.stringify([first, then]));
+
+    /*
+      Boards only, on and off: by its key, and by the switch in the header
+      just before the first link. On, the panel gone, the boards larger, and
+      nothing scrolling though the page may; kept across a reload; and off
+      again, the page as it was.
+    */
+    {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 950 } });
+      await context.addInitScript(() => {
+        if (sessionStorage.getItem("boards-only-test") === null) {
+          sessionStorage.setItem("boards-only-test", "set");
+          localStorage.setItem("cv.allow-scrolling", "on");
+          localStorage.setItem("cv.two-board", "on");
+          localStorage.removeItem("cv.boards-only");
+        }
+      });
+      const page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${PORT}/`);
+      await page.waitForTimeout(1500);
+      const look = () =>
+        page.evaluate(() => {
+          const root = document.scrollingElement;
+          const toggle = document.querySelector(".boards-only-toggle");
+          const sponsor = document.querySelector(".sponsor-link");
+          const boards = [...document.querySelectorAll(".boards > .board-holder")].map((board) => board.getBoundingClientRect());
+          return {
+            on: document.querySelector(".app").classList.contains("app-boards-only"),
+            checked: toggle?.getAttribute("aria-checked"),
+            panelShown: getComputedStyle(document.querySelector(".side-column")).display !== "none",
+            board: Math.round(boards[0]?.width ?? 0),
+            boardsFoot: Math.max(...boards.map((board) => board.bottom)),
+            scrolls: root.scrollHeight > window.innerHeight + 1 || root.scrollWidth > window.innerWidth + 1,
+            height: window.innerHeight,
+            beforeSponsor: toggle !== null && sponsor !== null && toggle.getBoundingClientRect().right <= sponsor.getBoundingClientRect().left,
+          };
+        });
+      const before = await look();
+      await page.keyboard.press("b");
+      await page.waitForTimeout(900);
+      const on = await look();
+      check("boards only, by its key: the panel gone, the boards larger and inside the window, nothing scrolling, the switch on",
+        !before.on && before.panelShown && on.on && on.checked === "true" && !on.panelShown && on.board > before.board &&
+          on.boardsFoot <= on.height && !on.scrolls,
+        JSON.stringify({ before, on }));
+      check("the switch is in the header just before the first link", on.beforeSponsor, JSON.stringify(on));
+      await page.reload();
+      await page.waitForTimeout(1500);
+      const again = await look();
+      check("and kept across a reload", again.on && !again.panelShown && Math.abs(again.board - on.board) <= 1, JSON.stringify(again));
+      await page.click(".boards-only-toggle");
+      await page.waitForTimeout(1200);
+      const off = await look();
+      check("off again by the switch: the panel back, the boards as they were",
+        !off.on && off.checked === "false" && off.panelShown && Math.abs(off.board - before.board) <= 1, JSON.stringify({ before, off }));
+
+      /*
+        Full screen, just before boards only. Whether the browser grants it
+        is the browser's to say — a headless one may not — so what is tried
+        is that the switch says what the browser says, on and off again.
+      */
+      const screen = () =>
+        page.evaluate(() => {
+          const toggle = document.querySelector(".full-screen-toggle");
+          const boardsOnly = document.querySelector(".boards-only-toggle");
+          return {
+            shown: toggle !== null,
+            checked: toggle?.getAttribute("aria-checked") ?? null,
+            granted: document.fullscreenElement !== null,
+            beforeBoardsOnly: toggle !== null && toggle.getBoundingClientRect().right <= boardsOnly.getBoundingClientRect().left,
+          };
+        });
+      const unasked = await screen();
+      check("full screen's switch, off, just before boards only's", unasked.shown && unasked.checked === "false" && unasked.beforeBoardsOnly,
+        JSON.stringify(unasked));
+      await page.click(".full-screen-toggle");
+      await page.waitForTimeout(600);
+      const asked = await screen();
+      check("pressed, it says what the browser did with the ask", asked.checked === String(asked.granted), JSON.stringify(asked));
+      if (asked.granted) {
+        await page.keyboard.press("f");
+        await page.waitForTimeout(600);
+        const back = await screen();
+        check("and F gives the screen back: off, as the browser has it", !back.granted && back.checked === "false", JSON.stringify(back));
+      } else {
+        console.log("  NOTE  this browser did not give the page the screen; F's way back is not tried");
+      }
+      await context.close();
+    }
   } finally {
     await browser.close();
   }

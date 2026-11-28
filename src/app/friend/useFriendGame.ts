@@ -844,6 +844,18 @@ export function useFriendGame(listeners: FriendListeners) {
           break;
         case "ended":
           setNotice(null);
+          {
+            /* Given up by the other player: said, in the title's colour, as
+               the other things they do across the board are. The heading
+               says the same as a result; this says it as news. Not on coming
+               back to a game they resigned while this one was away — that is
+               the heading's alone, as the game's standing. */
+            const was = phaseNow.current;
+            const winner = message.result === "1-0" ? "w" : message.result === "0-1" ? "b" : null;
+            if (was.kind === "playing" && message.reason === "resignation" && winner === was.you) {
+              setNotice({ from: "opponent", text: `${was.opponent} has resigned.` });
+            }
+          }
           markGameOver(gameId, {
             result: message.result,
             reason: message.reason,

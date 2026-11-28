@@ -7,6 +7,7 @@ import {
   KEY_ACTIONS,
   LIVE_ACTIONS,
   sameCombo,
+  VIEW_ACTIONS,
   WALK_ACTIONS,
   type KeyAction,
   type KeyBindings,
@@ -25,6 +26,10 @@ const NAMES: Record<KeyAction, string> = {
   offerDraw: "Suggest draw",
   takeback: "Takeback",
   undoTakeback: "Undo takeback",
+  acceptDraw: "Accept a draw offered",
+  declineDraw: "Decline a draw offered",
+  fullScreen: "Full screen, on / off",
+  boardsOnly: "Boards only, on / off",
 };
 
 interface KeyBindingsFieldProps {
@@ -76,7 +81,7 @@ export default function KeyBindingsField({ bindings, onChange }: KeyBindingsFiel
         hint="The keys that step through a game and play it, and, while a game with a friend is on, the ones that resign it, offer a draw and take moves back — on whichever tab is open. To change one, press its button and then the key, with whatever is held with it — Ctrl, Alt (⌥), Shift, ⌘. Escape leaves it as it was. A key another action has changes places with it. Kept in this browser."
       />
       <div className="key-bindings-grid">
-        {[...WALK_ACTIONS, null, ...LIVE_ACTIONS].map((action) =>
+        {[...WALK_ACTIONS, ...VIEW_ACTIONS, null, ...LIVE_ACTIONS].map((action) =>
           action === null ? (
             /* The live game's under a heading of their own: they do nothing
                but in a game with a friend, and a reader looking for how to

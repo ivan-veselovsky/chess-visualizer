@@ -33,6 +33,13 @@ const PIECE_NAMES: Record<HandicapPiece, string> = {
 };
 
 /**
+ * Takebacks each, until the challenger says otherwise: a few, as between
+ * friends a slip of the mouse is let go — and a game to be played strictly is
+ * one number typed away.
+ */
+const DEFAULT_TAKEBACKS = 3;
+
+/**
  * The terms of a game offered to a friend.
  *
  * The side is settled here rather than by the server, so the challenger sees
@@ -58,7 +65,7 @@ export default function ChallengeDialog({
   const [start, setStart] = useState<StartFrom>("fresh");
   const [giver, setGiver] = useState<Handicap["giver"] | "">("");
   const [piece, setPiece] = useState<HandicapPiece | "">("");
-  const [takebacks, setReMoves] = useState(0);
+  const [takebacks, setReMoves] = useState(DEFAULT_TAKEBACKS);
 
   useEffect(() => {
     const element = dialog.current;
@@ -71,7 +78,7 @@ export default function ChallengeDialog({
       setStart("fresh");
       setGiver("");
       setPiece("");
-      setReMoves(0);
+      setReMoves(DEFAULT_TAKEBACKS);
       element.showModal();
     } else if (!open && element.open) {
       element.close();

@@ -169,7 +169,15 @@ export function usePageLayout(
   /* The sizes that are the page's to say rather than the layout's: a bar's width, the row under the boards. */
   metrics: MetricsAsked,
   /* What the panel's tabs were measured to need, in pixels; see `LayoutInput.needs`. */
-  measured: PanelMeasuredPx | null
+  measured: PanelMeasuredPx | null,
+  /*
+    Whether the panel is shown at all: not in boards-only mode, where the
+    boards have the page and it never scrolls — see `LayoutInput.panel`. Then
+    there is no panel to measure either: no rooms are said, and no measuring
+    pass runs over a panel that is not there; the table measured before is
+    kept for when it is back.
+  */
+  panelShown = true
 ): { laid: Layout | null; rooms: PanelRoomsPx | null; least: { below: number; right: number | null } | null } {
   const computed = mode !== "css";
   /* The window: its whole width, a scrollbar's included; its height; and a scrollbar's width. */
@@ -227,7 +235,8 @@ export function usePageLayout(
   /* What is asked of the layout for a window this wide; and laid out for it. */
   const inputFor = (w: number, h: number, from = table): LayoutInput => ({
     aspect: h / w,
-    scrollable,
+    scrollable: scrollable && panelShown,
+    panel: panelShown,
     boards,
     bars,
     metrics,
@@ -262,7 +271,7 @@ export function usePageLayout(
     return { whole, model };
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- what `inputFor` reads, the metrics by what they say rather than which object says it.
-  const { whole, model } = useMemo(() => chosenWith(table), [computed, size, scrollable, boards, bars, metricsKey, table]);
+  const { whole, model } = useMemo(() => chosenWith(table), [computed, size, scrollable, boards, bars, metricsKey, table, panelShown]);
   const axis = whole?.scrollAxis ?? "none";
 
   /* The panel the layout chose, where its tabs are to show whole in it: at
@@ -270,7 +279,7 @@ export function usePageLayout(
      `usePanelLeast` — and none where they scroll there whatever, nor before
      the table is measured, the layout then a guess to be put right. */
   const checkOf = (chosen: Layout | null, from: NeedsTable | null) =>
-    chosen === null || chosen.panelScrolls || from === null
+    chosen === null || chosen.panelScrolls || chosen.panelPlace === "none" || from === null
       ? null
       : { key: checkKey(chosen.panel.w, chosen.panel.h, chosen.settingsEm * chosen.panelScale), w: chosen.panel.w, h: chosen.panel.h, f: chosen.settingsEm * chosen.panelScale };
   const check = checkOf(model, table);
@@ -296,7 +305,7 @@ export function usePageLayout(
 
   /* What the tabs need at their own size, in pixels, for the window as it is: see `panelLeastOf`. */
   const least: { below: number; right: number | null } | null = (() => {
-    if (!computed || size === null || size.w <= 0 || size.h <= 0 || table === null) {
+    if (!computed || !panelShown || size === null || size.w <= 0 || size.h <= 0 || table === null) {
       return null;
     }
     const found = panelLeastOf(inputFor(size.w, size.h), axis === "across");
@@ -316,7 +325,7 @@ export function usePageLayout(
     read between; and the panel the layout chose, to be measured in.
   */
   const rooms: PanelRoomsPx | null = (() => {
-    if (!computed || size === null || size.w <= 0 || size.h <= 0) {
+    if (!computed || !panelShown || size === null || size.w <= 0 || size.h <= 0) {
       return null;
     }
     const whole = panelRooms(inputFor(size.w, size.h));
@@ -353,7 +362,7 @@ export function usePageLayout(
     }
     note("the page laid out", {
       window: size === null ? null : `${size.w} × ${size.h}`,
-      panel: `${laid.panelPlace} the boards, ${Math.round(laid.panel.w)} × ${Math.round(laid.panel.h)}px${
+      panel: laid.panelPlace === "none" ? "none: boards only" : `${laid.panelPlace} the boards, ${Math.round(laid.panel.w)} × ${Math.round(laid.panel.h)}px${
         laid.stub === null ? "" : laid.scrollAxis === "across" ? ", past the right edge" : ", past the foot"
       }`,
       "panel text": `${(laid.settingsEm * laid.panelScale).toFixed(1)}px${laid.panelScale < 1 ? `, set smaller to fit (${laid.panelScale.toFixed(3)})` : ""}${

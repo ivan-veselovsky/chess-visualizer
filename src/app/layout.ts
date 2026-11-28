@@ -79,6 +79,14 @@ export interface LayoutInput {
    */
   needs?: PanelNeeds;
   /**
+   * Whether there is a panel at all. Without it — boards only, for a reader
+   * who has set everything up and wants nothing but the boards to play or
+   * solve on — the boards have the whole page, the stacking of two still
+   * weighed as ever, and the page never scrolls: there is nothing past the
+   * boards to scroll to. A panel, where nothing is said.
+   */
+  panel?: boolean;
+  /**
    * The least side a board may have, in units of the window's width: the
    * board with squares of `MIN_SQUARE_PX`, under which a piece is a smudge.
    * Kept as E's floor is — see `groupFloor` — which on most windows is the
@@ -367,7 +375,8 @@ export function metricsOf(asked: MetricsAsked = {}): Metrics {
 export type Flow = "row" | "column";
 
 /** Where the panel of tabs goes: to the right of the boards, or under them. */
-export type PanelPlace = "right" | "below";
+/** Where the panel stands: beside the boards, under them, or nowhere — see `LayoutInput.panel`. */
+export type PanelPlace = "right" | "below" | "none";
 
 /**
  * Which way the page runs past the window, where it does: down, with the
@@ -581,7 +590,7 @@ function arranged(
   */
   const across = inside - (panelPlace === "right" && scroll !== "across" ? m(g.panel) + panelMinWidth : 0);
   const under =
-    panelPlace === "right"
+    panelPlace === "right" || panelPlace === "none"
       ? m(g.pageBottom)
       : scroll === "down"
         ? m(g.panel)
@@ -631,7 +640,10 @@ function arranged(
      running on past the foot or past the right edge. */
   let panel: Box;
   let stub: Box | null = null;
-  if (panelPlace === "right") {
+  if (panelPlace === "none") {
+    /* Nowhere: a box of nothing where the group ends, for whatever reads one. */
+    panel = { x: group.x + group.w, y: group.y + group.h, w: 0, h: 0 };
+  } else if (panelPlace === "right") {
     const x = group.x + group.w + m(g.panel);
     const room = 1 - left - x;
     const h = aspect - above - m(g.pageBottom);
@@ -658,8 +670,8 @@ function arranged(
      rather than the larger of each and a sum that comes to it: the sum is as
      often a hair over as under, and a page a ten-trillionth of a pixel
      larger than the window is one a browser may give a scrollbar to. */
-  const endDown = panel.y + panel.h + m(g.pageBottom);
-  const endAcross = panel.x + panel.w + left;
+  const endDown = (panelPlace === "none" ? group.y + group.h : panel.y + panel.h) + m(g.pageBottom);
+  const endAcross = (panelPlace === "none" ? group.x + group.w : panel.x + panel.w) + left;
   const scrollAxis: ScrollAxis = endDown > aspect + 1e-9 ? "down" : endAcross > 1 + 1e-9 ? "across" : "none";
   return {
     flow,
@@ -930,6 +942,9 @@ function withPanel(laid: Layout, needs: PanelNeeds, lowest: number, params: Layo
 export function layout(input: LayoutInput, branches?: Map<string, { laid: Layout; worth: number }>): Layout {
   const metrics = metricsOf(input.metrics);
   const { em, settingsEm } = emsOf(input, metrics);
+  if (input.panel === false) {
+    return boardsOnly(input, metrics, em, settingsEm, branches);
+  }
   const needs = needsOf(input, metrics);
   const rooms = panelRooms(input);
   const floor = groupFloor(input, metrics, em);
@@ -1118,6 +1133,53 @@ export function layout(input: LayoutInput, branches?: Map<string, { laid: Layout
 }
 
 /**
+ * The page with no panel: the boards as large as the window lets them be, side
+ * by side or — two of them — one over the other, whichever is worth the more
+ * by the same worth as ever (see `worthOf`): the stacking cost is all that is
+ * left of it to tell the two apart, with nothing scrolling and no panel to
+ * weigh. Never past the window's foot or its right edge, whatever the page
+ * may otherwise do. As large as they can be is the best of each, every factor
+ * but the boards' area being fixed or, E's, growing with them.
+ *
+ * Squares of `minBoard` where they can be had, as ever; and where they cannot,
+ * the boards as large as they will go anyway — there is nothing else to give
+ * room up.
+ */
+function boardsOnly(
+  input: LayoutInput,
+  metrics: Metrics,
+  em: number,
+  settingsEm: number,
+  branches?: Map<string, { laid: Layout; worth: number }>
+): Layout {
+  const floor = groupFloor(input, metrics, em);
+  const minBoard = input.minBoard ?? 0;
+  const none: PanelLeast = { below: 0, right: 0 };
+  const flows = input.boards === 2 ? (["row", "column"] as const) : (["row"] as const);
+  let kept: { laid: Layout; worth: number } | null = null;
+  let any: { laid: Layout; worth: number } | null = null;
+  for (const flow of flows) {
+    const laid = arranged(input, metrics, em, settingsEm, flow, "none", "none", none);
+    if (laid === null) {
+      continue;
+    }
+    const worth = worthOf(laid, metrics.params, floor);
+    branches?.set(`none none ${flow}`, { laid, worth });
+    if (any === null || worth > any.worth * (1 + 1e-9)) {
+      any = { laid, worth };
+    }
+    if (laid.boards[0].w >= minBoard - 1e-9 && (kept === null || worth > kept.worth * (1 + 1e-9))) {
+      kept = { laid, worth };
+    }
+  }
+  const taken = kept ?? any;
+  if (taken === null) {
+    throw new Error(`No layout fits a window of aspect ${input.aspect}`);
+  }
+  return taken.laid;
+}
+
+/**
  * Each way of laying the page out with the boards at E's floor — see
  * `groupFloor` — and the panel the rest of the window, on a page that does
  * not scroll: the boards as small as they may be without falling under it,
@@ -1236,7 +1298,7 @@ export function regionsOf(laid: Layout): { name: string; box: Box }[] {
     ...laid.boards.map((box, index) => ({ name: `board ${index + 1}`, box })),
     ...laid.bars.map((box, index) => ({ name: `bar ${index + 1}`, box })),
     { name: "bottom row", box: laid.bottom },
-    { name: "panel", box: laid.panel },
+    ...(laid.panelPlace === "none" ? [] : [{ name: "panel", box: laid.panel }]),
     ...(laid.stub === null ? [] : [{ name: "stub", box: laid.stub }]),
   ];
 }

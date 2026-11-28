@@ -311,6 +311,77 @@ body {
 }
 
 /*
+  Full screen and boards only, on and off, just before the links: the first
+  of them takes the auto margin the first link had — the links and they
+  travel together at the right edge — and each keeps the same set gap from
+  what comes after it. Full screen is not there where the browser will not
+  give a page the screen; boards only then takes the margin itself.
+
+  A button that reads as the links beside it do, with a small switch before
+  its words: on, the track filled in the title's livery and the knob at the
+  far end.
+*/
+.full-screen-toggle,
+.boards-only-toggle {
+  margin-left: auto;
+  margin-right: 2em;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.full-screen-toggle + .boards-only-toggle,
+.boards-only-toggle + .sponsor-link {
+  margin-left: 0;
+}
+
+.header-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 1.9em;
+  height: 1.05em;
+  border: 1px solid currentColor;
+  border-radius: 0.6em;
+  box-sizing: border-box;
+  transition: background-color 120ms ease;
+}
+
+.header-switch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.12em;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateY(-50%);
+  transition: left 120ms ease;
+}
+
+[role="switch"][aria-checked="true"] > .header-switch {
+  background: var(--livery);
+  border-color: var(--livery);
+}
+
+[role="switch"][aria-checked="true"] > .header-switch::after {
+  left: calc(100% - 0.82em);
+  background: var(--app-bg);
+}
+
+/*
+  Boards only: the panel hidden, kept rather than taken away — its tabs, what
+  was typed in them and where they were scrolled to are all there when it is
+  back. The layout gives the boards its room: see `LayoutInput.panel`.
+*/
+.app-boards-only .side-column {
+  display: none;
+}
+
+/*
   The queen that stands before the title, drawn from the set the board draws its
   men with and in the title's own colour, whole, with no outline.
 
@@ -5452,14 +5523,28 @@ input[type="color"]::-moz-color-swatch {
   min-width: 0;
 }
 
-/* A game still going on, marked the way the list marks one: the words in the
-   text's own colour, and the dot in the green that means the object is
-   answering for it. */
+/*
+  A game still going on, marked the way the list marks one: the words in the
+  text's own colour, and a dot before them — half as large again as the
+  list's, being the opponent's light as well: green while they are on the
+  line, red while they are not, and the text's own colour, faintly, where it
+  cannot be known — this end's own line down. Green, too, where nobody is
+  asking, as the list's is.
+*/
 .player-live {
-  width: 0.5em;
-  height: 0.5em;
+  flex: none;
+  width: 0.75em;
+  height: 0.75em;
   border-radius: 50%;
   background: #35b45a;
+}
+
+.player-live-down {
+  background: #e04b3f;
+}
+
+.player-live-unknown {
+  background: color-mix(in srgb, currentColor 30%, transparent);
 }
 
 /*
@@ -5629,6 +5714,96 @@ input[type="color"]::-moz-color-swatch {
   fill: #000000;
   stroke: #ffffff;
   stroke-width: 1.6;
+}
+
+/*
+  The live game's controls, after the name in the row under the boards: the
+  middle of the row and its end, which on that side are empty, taken as one
+  and filled from the right. One line, whatever the width: cut short rather
+  than wrapped, as anything that made the row taller would move the boards.
+
+  The buttons at the row's own size of text rather than the panel's — they
+  are part of the board's row, and grow and shrink with the boards — so the
+  ems here are the names' ems: each button 8 wide with its icon in the
+  middle, 2.5 between one and the next. Where the row is narrower than that
+  they give their width up first, down to their icons, and the gaps keep
+  theirs: those are what keep a slip of the pointer off the next button.
+*/
+.player-controls {
+  grid-column: 2 / 4;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 2.5em;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* The two that end the game, after the takebacks, at the same spacing. */
+.live-controls-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5em;
+  min-width: 0;
+}
+
+.player-controls .live-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 8em;
+  padding: 0.08em 0.4em;
+  font-size: 1em;
+  line-height: 1.1;
+  border-radius: 0.3em;
+}
+
+/* The question's two answers are words, as wide as their words and room
+   either side of them — and in the title's colour, words and all, as the
+   question they answer is. */
+.player-controls .live-answer {
+  width: auto;
+  color: var(--livery);
+  gap: 0.3em;
+  padding-left: 1.5em;
+  padding-right: 1.5em;
+}
+
+/*
+  The icons in colour, here and on the Live tab alike: the takebacks and the
+  draw in the title's livery — things said to the other player, as what they
+  say back is — and the flag red, being the one that ends the game against
+  the reader. The icons only: the Live tab's words stay in the text's colour.
+*/
+.live-control-livery svg {
+  color: var(--livery);
+}
+
+.live-control-resign svg {
+  color: var(--invalid);
+}
+
+.player-controls .live-control svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* The question before its answers, cut short where the row runs out, the answers kept whole. */
+.live-question-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-answer {
+  flex: 0 0 auto;
+}
+
+/* The opponent's news in the row, let go of by a click: see `Notice`. */
+.player-news {
+  cursor: pointer;
 }
 
 /*

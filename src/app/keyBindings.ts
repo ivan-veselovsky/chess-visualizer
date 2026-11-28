@@ -11,16 +11,23 @@
 
 /** What a key can be asked to do: walk the game on the board, or do something about the live game. */
 export type WalkAction = "previous" | "next" | "first" | "last" | "tourBack" | "tourForward" | "play";
-export type LiveAction = "resign" | "offerDraw" | "takeback" | "undoTakeback";
-export type KeyAction = WalkAction | LiveAction;
+export type LiveAction = "resign" | "offerDraw" | "takeback" | "undoTakeback" | "acceptDraw" | "declineDraw";
+/** How the page is shown: boards only, or the panel with them. Any time, whatever is on the board. */
+export type ViewAction = "fullScreen" | "boardsOnly";
+export type KeyAction = WalkAction | ViewAction | LiveAction;
 
 export const WALK_ACTIONS: readonly WalkAction[] = ["previous", "next", "first", "last", "tourBack", "tourForward", "play"];
-export const LIVE_ACTIONS: readonly LiveAction[] = ["resign", "offerDraw", "takeback", "undoTakeback"];
+export const LIVE_ACTIONS: readonly LiveAction[] = ["resign", "offerDraw", "takeback", "undoTakeback", "acceptDraw", "declineDraw"];
+export const VIEW_ACTIONS: readonly ViewAction[] = ["fullScreen", "boardsOnly"];
 /** Every one of them, in one list: no two share a key, whichever list they are in. */
-export const KEY_ACTIONS: readonly KeyAction[] = [...WALK_ACTIONS, ...LIVE_ACTIONS];
+export const KEY_ACTIONS: readonly KeyAction[] = [...WALK_ACTIONS, ...VIEW_ACTIONS, ...LIVE_ACTIONS];
 
 export function isLiveAction(action: KeyAction): action is LiveAction {
   return (LIVE_ACTIONS as readonly KeyAction[]).includes(action);
+}
+
+export function isViewAction(action: KeyAction): action is ViewAction {
+  return (VIEW_ACTIONS as readonly KeyAction[]).includes(action);
 }
 
 /** A key and the modifiers held with it. `key` as the browser names it, a letter in lower case. */
@@ -72,10 +79,16 @@ export function defaultBindings(mac = onMac()): KeyBindings {
     tourBack: combo("ArrowLeft", { shift: true }),
     tourForward: combo("ArrowRight", { shift: true }),
     play: combo(" "),
+    /* In the order of `KEY_ACTIONS`, as what is read back is. */
+    fullScreen: combo("f"),
+    boardsOnly: combo("b"),
     resign: combo("r", { shift: true }),
     offerDraw: combo("2"),
     takeback: combo("Backspace"),
     undoTakeback: combo("Delete"),
+    /* Answering a draw the opponent offered: keys that do nothing at any other time. */
+    acceptDraw: combo("a"),
+    declineDraw: combo("d"),
   };
 }
 
