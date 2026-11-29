@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { LabelWithInfo } from "./InfoButton";
 import NumberInput from "./NumberInput";
 
 interface NumberFieldProps {
   id: string;
-  label: string;
+  /** Text, or text with markup in it: a symbol with its index set as a subscript. */
+  label: ReactNode;
   value: number;
   /** Shown after the input, e.g. a unit. */
   suffix?: string;

@@ -14,6 +14,7 @@ import { gameLink } from "./connection";
 import InviteDetails from "./InviteDetails";
 import { spellGameId } from "./storage";
 import { takingBackSaid } from "./takingBack";
+import { askedTwice } from "../askedTwice";
 import type { Link, Notice, Phase } from "./useFriendGame";
 
 interface GameDetailsProps {
@@ -45,6 +46,9 @@ interface GameDetailsProps {
   onUndoTakeBack: () => void;
   onLeave: () => void;
   onResign: () => void;
+  /* Whether Resign is asking: see `LiveControlsProps`. */
+  resignAsking: boolean;
+  onResignAsking: (asking: boolean) => void;
   /** The keys the game's buttons have as well, said on them: see `LIVE_ACTIONS`. */
   keys: KeyBindings;
   onOfferDraw: () => void;
@@ -214,6 +218,8 @@ export default function GameDetails({
   onUndoTakeBack,
   onLeave,
   onResign,
+  resignAsking,
+  onResignAsking,
   keys,
   onOfferDraw,
   onAnswerDraw,
@@ -441,42 +447,35 @@ export default function GameDetails({
           {phase.drawOffered !== null && phase.drawOffered !== phase.you && (
             <div className="board-controls invite-question">
               <span className="from-opponent">{phase.opponent} offers a draw</span>
+              {/* The two answers as the row under the board has them: Decline,
+                  then Accept, each with the half the draw is scored as, in the
+                  title's colour — see `.live-answer`. */}
               <div className="button-pair controls-end">
                 <button
                   type="button"
-                  className="reset-button"
+                  className="reset-button live-answer"
+                  aria-label="Decline the draw"
                   onClick={() => onAnswerDraw(false)}
                 >
-                  Decline
+                  Decline <DrawIcon />
                 </button>
                 <button
                   type="button"
-                  className="reset-button"
+                  className="reset-button live-answer"
+                  aria-label="Accept the draw"
                   onClick={() => onAnswerDraw(true)}
                 >
-                  Accept draw
+                  Accept <DrawIcon />
                 </button>
               </div>
             </div>
           )}
 
-
           {/*
-            A row of its own, above the two that end the game. Taking a move
-            back is part of playing — an agreed courtesy, spent from a counted
-            allowance — and putting it beside Resign would make a slip of the
-            mouse expensive.
-
-            Shown only where the game allows any: a control that can never be
-            enabled is a question the reader has to answer every time they look
-            at the panel.
-          */}
-          {/*
-            The two that end the game at one end of the row, and the one that
-            is part of playing it held right away at the other. They share a
-            row because they are all things to do about the game in front of
-            you; they are put at opposite ends because a slip of the mouse
-            between them should not be able to end it.
+            In the order of the row under the board in boards only — the same
+            things to do, so in the same places: Takeback (and its Undo, while
+            there is one), Suggest draw, Resign. All alike and evenly apart, as
+            there: Resign last, at the row's end, the one that cannot be undone.
 
             Takeback is there only where the game allows any: a control that
             can never be enabled is a question the reader has to answer every
@@ -484,16 +483,37 @@ export default function GameDetails({
           */}
           {phase.over === null && (
             <div className="board-controls invite-actions">
-              <button
-                type="button"
-                className="reset-button live-control-resign"
-                title={withKey("Give the game up", "resign")}
-                aria-keyshortcuts={ariaCombo(keys.resign)}
-                onClick={onResign}
-              >
-                <FlagIcon />
-                Resign
-              </button>
+              {phase.terms.takebacks > 0 && (
+                <button
+                  type="button"
+                  className="reset-button live-control-livery"
+                  disabled={!canTakeBack}
+                  title={withKey(takebackReason, "takeback")}
+                  aria-keyshortcuts={ariaCombo(keys.takeback)}
+                  onClick={onTakeBack}
+                >
+                  <TakebackIcon />
+                  Takeback
+                </button>
+              )}
+              {/* Beside the takeback it undoes, and only while there is one —
+                  as in the row under the board:
+                  from a takeback until the next move, which is as long as
+                  undoing one means anything. Greyed after the first, which
+                  is never undone. */}
+              {phase.terms.takebacks > 0 && undoTakeBack !== null && (
+                <button
+                  type="button"
+                  className="reset-button live-control-livery"
+                  disabled={!undoTakeBack.can}
+                  title={withKey(undoTakeBack.why, "undoTakeback")}
+                  aria-keyshortcuts={ariaCombo(keys.undoTakeback)}
+                  onClick={onUndoTakeBack}
+                >
+                  <UndoTakebackIcon />
+                  Undo takeback
+                </button>
+              )}
               <button
                 type="button"
                 className="reset-button live-control-livery"
@@ -516,36 +536,17 @@ export default function GameDetails({
                 <DrawIcon />
                 Suggest draw
               </button>
-              {phase.terms.takebacks > 0 && (
-                <button
-                  type="button"
-                  className="reset-button controls-end live-control-livery"
-                  disabled={!canTakeBack}
-                  title={withKey(takebackReason, "takeback")}
-                  aria-keyshortcuts={ariaCombo(keys.takeback)}
-                  onClick={onTakeBack}
-                >
-                  <TakebackIcon />
-                  Takeback
-                </button>
-              )}
-              {/* Beside the takeback it undoes, and only while there is one:
-                  from a takeback until the next move, which is as long as
-                  undoing one means anything. Greyed after the first, which
-                  is never undone. */}
-              {phase.terms.takebacks > 0 && undoTakeBack !== null && (
-                <button
-                  type="button"
-                  className="reset-button live-control-livery"
-                  disabled={!undoTakeBack.can}
-                  title={withKey(undoTakeBack.why, "undoTakeback")}
-                  aria-keyshortcuts={ariaCombo(keys.undoTakeback)}
-                  onClick={onUndoTakeBack}
-                >
-                  <UndoTakebackIcon />
-                  Undo takeback
-                </button>
-              )}
+              <button
+                type="button"
+                className={`reset-button live-control-resign${resignAsking ? " live-asking" : ""}`}
+                title={resignAsking ? `Press again, or ${describeCombo(keys.confirmResign).replace(/\+(?=.)/g, " + ")}, to confirm the resignation` : withKey("Give the game up", "resign")}
+                aria-label={resignAsking ? "Resign?" : undefined}
+                aria-keyshortcuts={ariaCombo(keys.resign)}
+                {...askedTwice(resignAsking, onResignAsking, onResign)}
+              >
+                <FlagIcon />
+                <span className="live-ask-word">Resign</span>
+              </button>
             </div>
           )}
 

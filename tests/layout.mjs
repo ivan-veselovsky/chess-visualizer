@@ -14,10 +14,17 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "playwright";
 import { check, summary } from "./browser.mjs";
-import { DEFAULT_METRICS, inPixels, layout, minEmFor, scaleFor } from "../src/app/layout.ts";
+import { DEFAULT_METRICS, inPixels, layout as layoutOf, minEmFor, scaleFor } from "../src/app/layout.ts";
+import { TEST_LAYOUT_PARAMS, settledThenStill, stillFor, underTestParams, withTestLayout } from "./testLayout.mjs";
+
+/* Laid out by the test's own parameters, here and in every page opened — see `testLayout.mjs` — not the app's defaults. */
+const layout = (input) => layoutOf(underTestParams(input));
+const BASE_TEXT_PX = TEST_LAYOUT_PARAMS.baseText;
 
 const PORT = Number(process.env.LAYOUT_PORT ?? 4871);
-const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+/* The build served: the project's own, or another named — a build of the code with a change made to it on purpose, to see
+   that a check here catches what it was written for. */
+const dist = process.env.LAYOUT_DIST ?? join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" };
 
 /* The built app, and the app again for any path it does not have, as the worker serves it. */
@@ -157,12 +164,14 @@ const measure = async (two) => {
     /* What the tabs were measured to need: see `usePanelLeast`. */
     leastBelow: Number(document.querySelector(".tabbed").dataset.leastBelow),
     leastRight: document.querySelector(".tabbed").dataset.leastRight === "none" ? null : Number(document.querySelector(".tabbed").dataset.leastRight),
+    /* And the share of its own size the layout set the panel's text at: see `Layout.panelScale`. */
+    panelScale: Number(document.querySelector(".tabbed").dataset.panelScale),
   };
 };
 
 for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
   console.log(`\nThe computed layout, in ${name}\n`);
-  const browser = await engine.launch();
+  const browser = withTestLayout(await engine.launch());
   try {
     for (const { w, h: asked, seek, boards, expect, column, stub } of CASES) {
       /* The window asked for, or the first of those sought that has a stub. */
@@ -190,9 +199,14 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
       }
       /*
         The panel's text at the size the layout gave it — its own, smaller
-        than the page's on a large screen — and the panel the room its tabs
-        were measured to need: so wide, where it stands beside the boards, and
-        so tall, where it is under them, the page scrolling as it may here.
+        than the page's on a large screen, or set smaller than that where the
+        costs say so (see `LayoutParams.text`), whether the page may scroll or
+        not — and, where it is its own, the panel the room its tabs were
+        measured to need at it: so wide, where it stands beside the boards,
+        and so tall, where it is under them, the page scrolling as it may here.
+        Set smaller, the room is the tabs' at the smaller size, which the page
+        is not asked for: that nothing in the panel is wider than it, nor any
+        tab scrolls in it, is tried on every tab below.
 
         For the room the page has, which is the window less a scrollbar's
         gutter where the browser keeps one.
@@ -200,14 +214,16 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
       const { room } = seen;
       const sizes = inPixels(layout({ aspect: room.h / room.w, scrollable: true, boards, bars: 0, minEm: minEmFor(room.w), scale: scaleFor(room.w, room.h) }), room.w);
       const text = { panelFont: seen.panelFont, tabFont: seen.tabFont, root: seen.font, charPx: seen.charPx, linePx: seen.linePx };
-      check(`${at}: the panel's text at the size the layout gave it, ${sizes.settingsEm.toFixed(2)}px`,
-        Math.abs(seen.panelFont - sizes.settingsEm) < 0.05 && Math.abs(seen.tabFont - sizes.settingsEm) < 0.05,
+      const given = sizes.settingsEm * seen.panelScale;
+      check(`${at}: the panel's text at the size the layout gave it, ${given.toFixed(2)}px (${seen.panelScale.toFixed(3)} of ${sizes.settingsEm.toFixed(2)})`,
+        seen.panelScale > 0 && seen.panelScale <= 1 && Math.abs(seen.panelFont - given) < 0.05 && Math.abs(seen.tabFont - given) < 0.05,
         JSON.stringify(text));
-      if (seen.panel === "right") {
+      const whole = seen.panelScale >= 1 - 1e-9;
+      if (seen.panel === "right" && whole) {
         check(`${at}: the panel beside the boards as wide as its tabs were measured to need, at least`,
           seen.leastRight !== null && seen.panelW >= seen.leastRight - 1, `${seen.panelW.toFixed(1)}px for ${seen.leastRight}px`);
       }
-      if (seen.panel === "below") {
+      if (seen.panel === "below" && whole) {
         check(`${at}: the panel under the boards as tall as its tabs were measured to need, at least`,
           seen.panelH >= seen.leastBelow - 1, `${seen.panelH.toFixed(1)}px for ${seen.leastBelow}px`);
       }
@@ -350,7 +366,7 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
        by design. */
     {
       const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-      await page.addInitScript(() => localStorage.setItem("cv.layout-params", JSON.stringify({ scroll: 0, down: 10, across: 0 })));
+      await page.addInitScript((params) => localStorage.setItem("cv.layout-params", JSON.stringify({ ...params, scroll: 0, down: 10, across: 0 })), TEST_LAYOUT_PARAMS);
       await page.goto(`http://127.0.0.1:${PORT}/?layout=debug`);
       await page.waitForTimeout(1500);
       const seen = [];
@@ -490,13 +506,33 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
             if (seen.wider !== null) broken.push(`${seen.tab}: ${seen.wider} wider than the panel`);
             if (!scroll && seen.pageScrolls) broken.push(`${seen.tab}: A, the page scrolls`);
             if (seen.bothWays) broken.push(`${seen.tab}: F, the page scrolls both ways`);
-            if (seen.groupArea < seen.floor * 0.995) broken.push(`${seen.tab}: E, the boards' group ${Math.round(seen.groupArea)}px² under ${Math.round(seen.floor)}`);
+            /* E's floor weighed rather than kept — see `LayoutParams.steepness` — so a layout a little short of it may be
+               the best there is: a twentieth, at the default steepness, already costs it a fifth of its worth. */
+            if (seen.groupArea < seen.floor * 0.95) broken.push(`${seen.tab}: E, the boards' group ${Math.round(seen.groupArea)}px² under ${Math.round(seen.floor)}`);
             if (seen.tab !== "match" && seen.tabScrolls !== null && (scroll || seen.given)) {
               broken.push(`${seen.tab}: ${scroll ? "B" : "A"}, the tab scrolls, ${seen.tabScrolls}`);
             }
           }
           check(`${w} × ${h}, ${boards === 2 ? "two boards" : "one board"}, scrolling ${scroll ? "on" : "off"}: the panel's invariants on every tab`,
             broken.length === 0 && errors.length === 0, [...broken, ...errors].join(" | "));
+          /*
+            Then the window dragged a little either way, a pixel at a time,
+            and back where it was: where two layouts are near a tie, a pixel
+            is what tips it, and a loop between them — or between the page
+            and anything that watches its own size — shows as a page that
+            goes on moving once the window has stopped, or never settles.
+            Waited for until it settles, however long the browser takes, and
+            then watched: see `settledThenStill`.
+          */
+          for (let step = -12; step <= 12; step += 1) {
+            await page.setViewportSize({ width: w + step, height: h + Math.round(step / 2) });
+            await page.waitForTimeout(20);
+          }
+          await page.setViewportSize({ width: w, height: h });
+          const { settledAfter, moved } = await settledThenStill(page);
+          check("and, the window dragged a pixel at a time and back, the layout settling, and nothing of it moving after",
+            settledAfter !== null && moved.length === 0 && errors.length === 0,
+            JSON.stringify({ settledAfter, moved: moved.slice(0, 6), errors }));
           await context.close();
         }
       }
@@ -542,30 +578,48 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
         board: Math.round(document.querySelector(".boards > .board-holder").getBoundingClientRect().width),
         least: document.querySelector(".tabbed").dataset.leastRight,
       }));
+      /* Large: not the boards of the window before, nor of a panel measured for it — two of them beside a panel of
+         text of the window's own size, which at the base is some 860px across, are some 500px. */
       check("a game with a variation loaded, the window then widened to 1918 × 1077: the panel beside the boards, and they large",
-        after.right && after.board > 600, JSON.stringify({ before, ...after }));
+        after.right && after.board > 400, JSON.stringify({ before, ...after }));
       await context.close();
     }
 
-    /* The text in proportion to the window: 16px at 1400 × 950, and in
+    /* The text in proportion to the window: the base at 1400 × 950, and in
        proportion to the root of the area elsewhere — the same shape twice the
        size, twice the text. Of the room the page has, the window less a
        scrollbar's gutter where the browser keeps one: 1385 × 950 is a hair
-       under 16px. */
-    const fontAt = async (w, h) => {
+       under the base. */
+    const fontAt = async (w, h, baseText = null) => {
       const page = await browser.newPage({ viewport: { width: w, height: h } });
+      if (baseText !== null) {
+        await page.addInitScript(([params, baseText]) => localStorage.setItem("cv.layout-params", JSON.stringify({ ...params, baseText })), [TEST_LAYOUT_PARAMS, baseText]);
+      }
       await page.goto(`http://127.0.0.1:${PORT}/?layout=computed`);
       await page.waitForTimeout(1200);
       const seen = await page.evaluate(() => {
         const room = document.querySelector(".layout-window").getBoundingClientRect();
-        return { size: parseFloat(getComputedStyle(document.documentElement).fontSize), room: [room.width, room.height] };
+        const f0 = parseFloat(getComputedStyle(document.querySelector(".app")).getPropertyValue("--lay-settings-em"));
+        const sizeOf = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+        return {
+          size: parseFloat(getComputedStyle(document.documentElement).fontSize),
+          room: [room.width, room.height],
+          header: { f0, title: sizeOf(".app-header h1") / f0, link: sizeOf(".sponsor-link") / f0, toggle: sizeOf(".boards-only-toggle") / f0 },
+        };
       });
       await page.close();
-      return { ...seen, asked: 16 * scaleFor(...seen.room) };
+      return { ...seen, asked: (baseText ?? BASE_TEXT_PX) * scaleFor(...seen.room) };
     };
     const [once, twice] = [await fontAt(1400, 950), await fontAt(2800, 1900)];
-    check("the text in proportion to the window: 16px at 1400 × 950, twice that at twice the size",
+    check("the text in proportion to the window: the base at 1400 × 950, twice that at twice the size",
       Math.abs(once.size - once.asked) < 0.01 && Math.abs(twice.size - twice.asked) < 0.01, JSON.stringify([once, twice]));
+    check("the header's text in the panel's own size, f₀, whatever the page's: the app's name 1.5 of it, the links and switches 0.9",
+      [once, twice].every(({ header }) => Math.abs(header.title - 1.5) < 0.01 && Math.abs(header.link - 0.9) < 0.01 && Math.abs(header.toggle - 0.9) < 0.01) &&
+        twice.header.f0 < twice.size - 1,
+      JSON.stringify([once.header, twice.header, twice.size]));
+    const set = await fontAt(1400, 950, 24);
+    check("and a base set in the layout's parameters, kept in this browser, is the one the page's text is in proportion to",
+      Math.abs(set.size - set.asked) < 0.01, JSON.stringify(set));
   } finally {
     await browser.close();
   }
@@ -590,16 +644,43 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
 */
 {
   console.log("\nAt 1.25 device pixels to the CSS one, in Chromium\n");
-  const browser = await chromium.launch({ args: ["--force-device-scale-factor=1.25"], ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const browser = withTestLayout(await chromium.launch({ args: ["--force-device-scale-factor=1.25"], ignoreDefaultArgs: ["--hide-scrollbars"] }));
   try {
     const context = await browser.newContext({ viewport: null });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    /*
+      The window set, and then as long as the page takes to be laid out for
+      it — up to 3s — rather than a fixed 400ms: the size comes to the page as
+      a transition, which waits on whatever else the browser is doing, and on
+      a busy machine one in twenty took a tenth of a second past the 400 now
+      and then, failing a check about the page's height for want of patience.
+      How long each took is kept, and held to a bound of its own: see `slow`.
+    */
+    const settled = [];
     const sized = async (w, h) => {
       await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: w, height: h } });
-      await page.waitForTimeout(400);
+      settled.push(await page.evaluate(() => new Promise((done) => {
+        const from = performance.now();
+        const step = () => {
+          const app = document.querySelector(".app")?.getBoundingClientRect();
+          const laid = app !== undefined && Math.abs(app.height - visualViewport.height) < 0.01 && Math.abs(app.width - visualViewport.width) < 0.25;
+          if ((laid && performance.now() - from > 100) || performance.now() - from > 3000) {
+            done(Math.round(performance.now() - from));
+          } else {
+            requestAnimationFrame(step);
+          }
+        };
+        step();
+      })));
+      /* And, laid out for it, settled and then still — the panel's tabs measured once it stands, and its text put right
+         by them, being part of settling: the 3s above only how long the page is waited for, never a time it may move in
+         after. */
+      const after = await settledThenStill(page, { quiet: 500, watch: 1000 });
+      moved.push(...after.moved.map((change) => ({ asked: [w, h], settledAfter: after.settledAfter, ...change })));
     };
+    const moved = [];
     const look = () => page.evaluate(() => {
       const app = document.querySelector(".app").getBoundingClientRect();
       const page = document.scrollingElement;
@@ -635,6 +716,12 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
       Math.abs(one.page[1] - one.window[1]) > 0.01);
     check(`${windows.length} windows at 1.25: the page the window's height exactly, and not scrolling`,
       off.length === 0, JSON.stringify(off.length === 0 ? seen : off));
+    /* Laid out for each new window soon: a page that took seconds to follow the window would be one to look at. */
+    const slow = settled.filter((ms) => ms > 2000);
+    check("each laid out for its new window within 2s of it",
+      slow.length === 0, JSON.stringify(settled));
+    check("and once laid out for each, the layout settling, and nothing of it moving in the second after",
+      moved.length === 0, JSON.stringify(moved.slice(0, 6)));
     check("among them windows whose `innerHeight` rounds up, as the page's height once did",
       seen.some((one) => one.inner[1] > one.window[1] + 0.01), JSON.stringify(seen.map((one) => [one.window[1], one.inner[1]])));
     /* The window's whole width, give or take the fifth of a pixel a window in device pixels is off its size in CSS ones. */
@@ -644,12 +731,14 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
 
     /* Scrolling on, and a window two boards make the page run past the foot of: 1920 × 1080 at 125%, scrolling made free in this browser. */
     await scrolling(true);
-    await page.evaluate(() => window.localStorage.setItem("cv.layout-params", JSON.stringify({ scroll: 0, down: 0, across: 0 })));
+    await page.evaluate((params) => window.localStorage.setItem("cv.layout-params", JSON.stringify({ ...params, scroll: 0, down: 0, across: 0 })), TEST_LAYOUT_PARAMS);
     await page.reload();
-    await sized(1536, 864);
-    await page.waitForTimeout(1100);
-    const first = await look();
+    /* A page that scrolls is not the window's height, so not waited for as `sized` waits: given its time instead. */
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: 1536, height: 864 } });
     await page.waitForTimeout(1500);
+    const first = await look();
+    /* Left alone, watched every frame: a scrollbar that came and went would move the page each time. */
+    const scrolledMoves = await stillFor(page, 1500);
     const then = await look();
     /* Down, with the scrollbar beside it and the page laid out for the width
        left; or across, with the scrollbar along its foot and the page laid
@@ -662,7 +751,8 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
           : first.inner[1] - first.window[1] > 1 && first.wide > 0 && Math.abs(first.page[1] - first.window[1]) < 0.01),
       JSON.stringify(first));
     check("and stays so, rather than laid out over and over",
-      JSON.stringify(then.page) === JSON.stringify(first.page) && then.fits === first.fits, JSON.stringify([first, then]));
+      JSON.stringify(then.page) === JSON.stringify(first.page) && then.fits === first.fits && scrolledMoves.length === 0,
+      JSON.stringify([first, then, ...scrolledMoves.slice(0, 6)]));
 
     /*
       Boards only, on and off: by its key, and by the switch in the header
@@ -750,6 +840,60 @@ for (const [name, engine] of [["Chromium", chromium], ["WebKit", webkit]]) {
       } else {
         console.log("  NOTE  this browser did not give the page the screen; F's way back is not tried");
       }
+      await context.close();
+    }
+
+    /*
+      The layout's parameters, their rule drawn in TeX: KaTeX fetched only
+      once the dialog is opened, and then every piece of math in it drawn —
+      none left as its source, held unseen — with nothing thrown. A source
+      that does not parse throws (see `Tex`), so a mistyped formula fails
+      here. And m's rule, whole, on one line, and inside the dialog however
+      narrow: set smaller to fit rather than broken or run past the side.
+    */
+    for (const [w, h] of [[1400, 950], [390, 844]]) {
+      const context = await browser.newContext({ viewport: { width: w, height: h } });
+      const page = await context.newPage();
+      const fetched = [];
+      page.on("request", (request) => {
+        if (/\/assets\/(Tex-|KaTeX_)/.test(request.url())) fetched.push(request.url().split("/").pop());
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.goto(`http://127.0.0.1:${PORT}/`);
+      await page.waitForTimeout(1500);
+      const before = fetched.length;
+      for (const tab of await page.$$('.tab-bar > [role="tab"]')) {
+        await tab.click();
+        const opener = page.getByRole("button", { name: "Advanced layout parameters…" });
+        if ((await opener.count()) > 0) {
+          await opener.click();
+          break;
+        }
+      }
+      await page.waitForFunction(() => document.querySelectorAll(".layout-params-dialog .katex").length > 0, null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const drawn = await page.evaluate(() => {
+        const dialog = document.querySelector(".layout-params-dialog");
+        const rule = dialog.querySelector(".layout-formula-line .katex-display");
+        /* KaTeX's pieces of the rule — "m =", the fraction — each its own height: on one line where every one is level with every other. */
+        const pieces = rule === null ? [] : [...rule.querySelectorAll(".katex-html > .base")].map((base) => base.getBoundingClientRect());
+        const level = pieces.length > 0 && Math.max(...pieces.map((piece) => piece.top)) < Math.min(...pieces.map((piece) => piece.bottom));
+        return {
+          open: dialog.open,
+          formulas: dialog.querySelectorAll(".katex").length,
+          pending: dialog.querySelectorAll(".tex-pending").length,
+          withMathML: dialog.querySelectorAll(".katex math").length,
+          ruleOnOneLine: level,
+          ruleOver: rule === null ? null : rule.scrollWidth - rule.clientWidth,
+        };
+      });
+      check(`${w} × ${h}: the layout's parameters, their math fetched only once opened, all of it drawn in TeX, nothing thrown`,
+        before === 0 && fetched.length > 0 && drawn.open && drawn.formulas > 0 && drawn.pending === 0 &&
+          drawn.withMathML === drawn.formulas && errors.length === 0,
+        JSON.stringify({ before, fetched, drawn, errors }));
+      check("and m's rule whole, on one line, inside the dialog",
+        drawn.ruleOnOneLine && drawn.ruleOver !== null && drawn.ruleOver <= 1, JSON.stringify(drawn));
       await context.close();
     }
   } finally {

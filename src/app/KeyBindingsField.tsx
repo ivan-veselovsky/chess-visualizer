@@ -23,6 +23,7 @@ const NAMES: Record<KeyAction, string> = {
   tourForward: "Every line, a move on",
   play: "Play / stop",
   resign: "Resign",
+  confirmResign: "Resign, answering yes",
   offerDraw: "Suggest draw",
   takeback: "Takeback",
   undoTakeback: "Undo takeback",

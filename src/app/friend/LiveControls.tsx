@@ -4,6 +4,7 @@ import TakebackIcon from "../TakebackIcon";
 import UndoTakebackIcon from "../UndoTakebackIcon";
 import { ariaCombo, describeCombo, type KeyBindings, type LiveAction } from "../keyBindings";
 import type { Phase } from "./useFriendGame";
+import { askedTwice } from "../askedTwice";
 
 type Playing = Extract<Phase, { kind: "playing" }>;
 
@@ -18,6 +19,10 @@ interface LiveControlsProps {
   onOfferDraw: () => void;
   onAnswerDraw: (accept: boolean) => void;
   onResign: () => void;
+  /* Whether Resign is asking, after a first press of it or of its key: held
+     by the app, which asks on both its buttons at once. See `askedTwice`. */
+  resignAsking: boolean;
+  onResignAsking: (asking: boolean) => void;
 }
 
 /**
@@ -28,9 +33,11 @@ interface LiveControlsProps {
  *
  * One line, whatever the row's width: the row is as tall as a line of its
  * text and the boards hang off it, so nothing here may make it taller. The
- * buttons as their icons, what each does and its key in its tooltip; the
- * takeback ones at one end and the two that end the game at the other, as on
- * the Live tab, so that a slip of the pointer between them does not end it.
+ * buttons as the Live tab has them, icon and word, the same words, and the
+ * key in the tooltip; the takeback ones at one end and the two that end the
+ * game at the other, as on the Live tab, so that a slip of the pointer
+ * between them does not end it. Where the row is short of room the words are
+ * cut, never the icons, which say the same thing smaller.
  *
  * A draw the opponent has offered takes the row while it stands: the question
  * and its two answers, rather than buttons to do something else with it
@@ -48,6 +55,8 @@ export default function LiveControls({
   onOfferDraw,
   onAnswerDraw,
   onResign,
+  resignAsking,
+  onResignAsking,
 }: LiveControlsProps) {
   /*
     What each button is, and its key, spaced as it is said — "Shift + R" —
@@ -63,26 +72,30 @@ export default function LiveControls({
     return (
       <span className="player-controls live-question">
         <span className="live-question-text from-opponent">{phase.opponent} offers a draw</span>
+        {/* Decline first, Accept last, as the Live tab has them: the one that
+            ends the game at the end of the row, as Resign is. Each with the
+            half the draw is scored as — what is accepted, or turned down. */}
         <button
           type="button"
-          className="reset-button live-control live-answer live-control-livery"
+          className="reset-button live-control live-answer"
+          title={withKey("Decline it, and play on", "declineDraw")}
+          aria-label="Decline the draw"
+          aria-keyshortcuts={ariaCombo(keys.declineDraw)}
+          onClick={() => onAnswerDraw(false)}
+        >
+          <span className="live-control-word">Decline</span>
+          <DrawIcon />
+        </button>
+        <button
+          type="button"
+          className="reset-button live-control live-answer"
           title={withKey("Accept the draw", "acceptDraw")}
           aria-label="Accept the draw"
           aria-keyshortcuts={ariaCombo(keys.acceptDraw)}
           onClick={() => onAnswerDraw(true)}
         >
-          {/* With the half the draw is scored as, in the colour the button
-              that offers one has its own in: what is being accepted. */}
-          Accept <DrawIcon />
-        </button>
-        <button
-          type="button"
-          className="reset-button live-control live-answer"
-          title={withKey("Decline it, and play on", "declineDraw")}
-          aria-keyshortcuts={ariaCombo(keys.declineDraw)}
-          onClick={() => onAnswerDraw(false)}
-        >
-          Decline
+          <span className="live-control-word">Accept</span>
+          <DrawIcon />
         </button>
       </span>
     );
@@ -102,6 +115,7 @@ export default function LiveControls({
           onClick={onTakeBack}
         >
           <TakebackIcon />
+          <span className="live-control-word">Takeback</span>
         </button>
       )}
       {takebacks && undoTakeback !== null && (
@@ -115,6 +129,7 @@ export default function LiveControls({
           onClick={onUndoTakeBack}
         >
           <UndoTakebackIcon />
+          <span className="live-control-word">Undo takeback</span>
         </button>
       )}
       {/* The two that end the game, held apart from the takebacks. */}
@@ -131,16 +146,18 @@ export default function LiveControls({
           onClick={onOfferDraw}
         >
           <DrawIcon />
+          <span className="live-control-word">Suggest draw</span>
         </button>
         <button
           type="button"
-          className="reset-button live-control live-control-resign"
-          title={withKey("Resign", "resign")}
-          aria-label="Resign"
+          className={`reset-button live-control live-control-resign${resignAsking ? " live-asking" : ""}`}
+          title={resignAsking ? `Press again, or ${describeCombo(keys.confirmResign).replace(/\+(?=.)/g, " + ")}, to confirm the resignation` : withKey("Resign", "resign")}
+          aria-label={resignAsking ? "Resign?" : "Resign"}
           aria-keyshortcuts={ariaCombo(keys.resign)}
-          onClick={onResign}
+          {...askedTwice(resignAsking, onResignAsking, onResign)}
         >
           <FlagIcon />
+          <span className="live-control-word live-ask-word">Resign</span>
         </button>
       </span>
     </span>

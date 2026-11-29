@@ -10,6 +10,30 @@
 }
 
 :root {
+  /*
+    Two of the board's proportions, here together to be tried in the
+    browser's developer tools (Elements, :root) and seen at once:
+
+    The coordinate letters' size, in the board's own units, a square 64 of
+    them across (see `SQUARE_SIZE`) — so the letters grow and shrink with the
+    squares. 14 at first, then 8% larger, to be read at a glance.
+  */
+  --coordinate-size: 15.12px;
+  /*
+    How far the row under the board — the flower, the name, the game's
+    controls — is drawn down from where it stood, in the rows' own size, f₀:
+    see `.player-name:last-child > *`. Drawn only, the layout unchanged: the
+    row's own height is the layout's, `BOTTOM_ROW_EM` in layout.ts, and the
+    line stays inside it while that is at least about 1.22 + this.
+  */
+  --bottom-row-drop: 0.26;
+  /*
+    The words on the buttons in that row — Takeback, Suggest draw, Resign, and
+    a draw's Decline and Accept — as a share of f₀; their icons stay at f₀,
+    and so does the question a draw asks ("Alice offers a draw"), which is
+    not on a button. See `.player-controls .live-control-word`.
+  */
+  --bottom-button-text: 1;
   /* --square-light / --square-dark are supplied per-board by <Board>. */
   --board-frame: #4a3728;
   /* --grid-line is supplied per-board by <Board>. */
@@ -21,9 +45,9 @@
   --piece-dark-mix: 45%;
   /* The page's one piece of livery, worn by the title over the board. */
   --livery: #49d0fd;
-  /* And what the flower's petals are: white, under either theme — their
-     outline holds the shape on a light page — so the flower reads as a flower
-     round the side's disc rather than as a mark in a colour of its own. */
+  /* And what White's flower's petals are: white, under either theme — their
+     outline holds the shape on a light page. Black's are black: see
+     `.player-color-b .player-petal`. */
   --petal: #ffffff;
   /* How fast an open flower turns, in degrees a second. */
   --flower-spin: 90;
@@ -159,6 +183,10 @@ body {
      where the stylesheet lays the page out, and to the boards' scale where
      the layout is computed — see `.app.app-computed .board-and-players`. */
   --row-rem: 1rem;
+  /* And the header's — the app's name, the game's and the links: the page's
+     own, and the panel's own size, f₀, where the layout is computed. See
+     `.app-computed .app-header`. */
+  --header-rem: 1rem;
   --top-row-extra: calc((var(--top-row-scale) - 1) * (1.32 + 0.5) * 0.95rem);
   /* The name under the board, in a game with names, at the same size: its line
      the extra it takes, its margins being in rems. */
@@ -225,8 +253,8 @@ body {
 /*
   The game on the board, by name, after the app's: in the text's own colour
   rather than the title's livery, being the reader's game rather than the
-  page's, and half again the size of the text round the page — the 0.9rem of
-  its controls — so it reads as what the page is about now. One line, cut
+  page's, and half again the size of the text round the page — the 0.9 of
+  the header's rem its controls are — so it reads as what the page is about now. One line, cut
   short where the header runs out of room before the links.
 */
 .header-game {
@@ -237,7 +265,7 @@ body {
   align-self: baseline;
   min-width: 0;
   margin: 0 0 0 1rem;
-  font-size: 1.35rem;
+  font-size: calc(1.35 * var(--header-rem));
   color: var(--app-fg);
 }
 
@@ -283,7 +311,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.9rem;
+  font-size: calc(0.9 * var(--header-rem));
   color: inherit;
   text-decoration: none;
 }
@@ -329,7 +357,7 @@ body {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: calc(0.9 * var(--header-rem));
   cursor: pointer;
 }
 
@@ -424,7 +452,7 @@ body {
     reads as standing further in than a letter does.
   */
   margin: 0 0 0 calc(2rem - 0.2em);
-  font-size: 1.5rem;
+  font-size: calc(1.5 * var(--header-rem));
   /* Stated outright rather than mixed from the text colour: it is the page's
      one piece of livery, and reads the same under either theme. */
   color: var(--livery);
@@ -446,36 +474,14 @@ body {
 /*
   A board without names has a row under it as well as the one over it: the
   near side's flower, as a name stands there in a game — and in the editor,
-  the one pressed to give the move away. What it takes is the row's line of
-  type and its margins, on top of the row over the board — so the board gives
-  up that much, rather than the page growing a scrollbar.
+  the one pressed to give the move away. It takes what a game's row under the
+  board takes, being laid out as that row is, the flower where a name's
+  flower stands: see `.player-name:last-child`. It used to be drawn up into
+  the strip of file letters, the board taller by as much, and the flower then
+  stood higher than a game's.
 */
 .app-near-row {
-  --player-names: calc(1.6rem + var(--top-row-extra) + 1.32 * 0.95rem + 0.5rem - var(--near-row-lift));
-  /* How far that row is drawn up into the strip of file letters: see
-     `.board-near`. */
-  --near-row-lift: 15px;
-}
-
-/*
-  That row drawn up into the strip of file letters under the board, by
-  `--near-row-lift`:
-  a flower and nothing else, at the board's left edge where no letter is, it
-  sits closer to the board it is the side of without touching anything — and
-  the board has that much more height. The rows of a game with names keep
-  their place, being names.
-*/
-.board-and-players > .player-name.board-near {
-  margin-top: calc(0.25 * var(--row-rem) - var(--near-row-lift));
-  /*
-    And over the board, where it lies over it: the board is positioned, and
-    is drawn above what is not, so the strip of file letters — the board's own
-    box — covered the flower drawn up into it. Seen through it, but under it
-    to the pointer: the flower's tooltip never came. The row is a flower at the
-    strip's empty end, over nothing that is pressed.
-  */
-  position: relative;
-  z-index: 1;
+  --player-names: calc(4rem + var(--top-row-extra) + var(--bottom-row-extra));
 }
 
 /* Board on the left, everything else stacked on the right. */
@@ -1552,7 +1558,8 @@ body {
   much to say.
 */
 .layout-params-dialog {
-  width: min(57rem * var(--set-scale), 92vw);
+  /* Wide enough for m's rule, whole, at the dialog's own size: see `.layout-formula-line`. */
+  width: min(63rem * var(--set-scale), 92vw);
   max-height: 90vh;
   overflow-y: auto;
   font-size: calc(0.9rem * var(--set-scale));
@@ -1569,18 +1576,43 @@ body {
   font-size: calc(0.95rem * var(--set-scale));
 }
 
-/* The rule itself: set off on its own, a factor to a piece — the line breaks between them where the dialog is narrow, never inside one. */
+/* The rule itself, set off in a box of its own: drawn by KaTeX, see `Tex`. */
 .layout-formula {
   margin: calc(0.5rem * var(--set-scale)) 0;
-  padding: calc(0.5rem * var(--set-scale)) calc(0.7rem * var(--set-scale));
-  font-family: ui-monospace, monospace;
-  font-size: calc(0.85rem * var(--set-scale));
+  padding: calc(0.3rem * var(--set-scale)) calc(0.7rem * var(--set-scale));
   border: 1px solid var(--panel-border);
   border-radius: 6px;
 }
 
-.layout-formula > span {
-  white-space: nowrap;
+/* A formula on its own line closer to the text round it than KaTeX's 1em, and scrolling, rather than the dialog, where it is wider than the box. */
+.layout-formula .katex-display {
+  margin: calc(0.4rem * var(--set-scale)) 0;
+  /* Room for a denominator's foot, which the scrolling box would otherwise cut: it cannot scroll one way and show what overflows the other. */
+  padding: 0.25em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/*
+  m written whole, on one line: at the dialog's size where the box has room
+  for it, and smaller where it has not, to just fit — never broken over lines,
+  which a fraction cannot be the way a sentence is. The box is asked its own
+  width (`cqi`, a hundredth of it), and the rule is 63.4 ems of its text wide,
+  measured in Chromium: 65 keeps an em and a half over, for another browser's
+  fonts. The dialog is as wide as that at its widest (see
+  `.layout-params-dialog`), so it is only set smaller on a narrower window.
+*/
+.layout-formula-whole {
+  container-type: inline-size;
+}
+
+.layout-formula-line {
+  font-size: min(1em, 100cqi / 65);
+}
+
+/* A formula's TeX, held in its place, unseen, until KaTeX has come to draw it. */
+.tex-pending {
+  visibility: hidden;
 }
 
 .layout-terms {
@@ -1787,7 +1819,8 @@ body {
 }
 
 .coordinate-label {
-  font-size: 14px;
+  /* See `--coordinate-size`. */
+  font-size: var(--coordinate-size);
   /* The page's text colour as it stands. That colour is itself a setting, so
      holding the labels back from it here would only fight whatever is chosen. */
   fill: currentColor;
@@ -3108,9 +3141,10 @@ input[type="color"]::-moz-color-swatch {
 }
 
 .settings-footer {
-  /* The one step every block on this tab stands off the one before it by:
-     see `.settings-two-up`. */
-  margin-top: calc(0.6rem * var(--set-scale));
+  /* Two ems clear of the switches over it, not the tab's one step: those are
+     about this browser and these are about the settings, and the space is
+     what says they are a different thing. */
+  margin-top: calc(2rem * var(--set-scale));
   display: flex;
   flex-wrap: wrap;
   gap: calc(0.5rem * var(--set-scale));
@@ -3136,15 +3170,24 @@ input[type="color"]::-moz-color-swatch {
   align-items: center;
 }
 
-/*
-  And anything else on that line goes to the other end of it.
+/* The two that throw away what this browser has kept: a line of their own
+   above the switch, at the start of it, at the tab's one step. */
+.settings-forget {
+  margin-top: calc(0.6rem * var(--set-scale));
+}
 
-  Said on the item rather than on the row, because the row's rule is shared with
-  the question about unsaved settings further up, which has one thing on it and
-  wants that thing where it has always been.
-*/
-.settings-logging > .reset-button {
-  margin-right: auto;
+/* A button's words and its question in the one place, the button as wide as
+   the wider: see `AskedTwice`. Hidden, the other is not read out either. */
+.asked-twice {
+  display: inline-grid;
+}
+
+.asked-twice > * {
+  grid-area: 1 / 1;
+}
+
+.asked-twice-hidden {
+  visibility: hidden;
 }
 
 /*
@@ -4924,10 +4967,28 @@ input[type="color"]::-moz-color-swatch {
 }
 
 /*
-  Nothing under the question about unsaved settings: what follows stands off
-  it by the tab's one step, as everything here does — see `.settings-two-up`.
+  The switches about this browser under the two-board pair, in its column down
+  the left: scrolling with the layout's parameters under it, then the
+  question about unsaved settings. Two ems clear of what is over each — the
+  classic board's preset, the layout's parameters — the step between one
+  group and the next; the switch and its button closer, being one thing.
+  Nothing under them: what follows stands off by its own step.
 */
-.settings-ask {
+.settings-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(0.5rem * var(--set-scale));
+  margin-top: calc(2rem * var(--set-scale));
+}
+
+.settings-column > .toggle-field {
+  margin-bottom: 0;
+}
+
+/* And nothing under the pair over them either: its last field's margin went
+   out through the bottom of the pair and stood on top of the em. */
+.settings-two-up > :last-child {
   margin-bottom: 0;
 }
 
@@ -4935,11 +4996,9 @@ input[type="color"]::-moz-color-swatch {
   The two-board pair: a switch, and under it the preset the second board is
   drawn with.
 
-  A column down the left, where every setting on every other tab stands, and
-  not at the far end where the switch below it sits. That one is about this
-  browser and is deliberately out of the way of the settings; these two are
-  about the presets listed above them, and belong in the same column the reader
-  is already reading down.
+  A column down the left, where every setting on every other tab stands; the
+  switches about this browser under it follow in the same column (see
+  `.settings-column`), the one the reader is already reading down.
 
   Stacked rather than laid in a row, so the second reads as the first one's
   answer — the row they were in before put them side by side while they fitted
@@ -5490,9 +5549,10 @@ input[type="color"]::-moz-color-swatch {
 }
 
 /* And the near player's name under the board, the same size as the far one's
-   over it. Not the row under a board without names, which holds a flower and
-   nothing to read. */
-.board-and-players > .player-name:last-child:not(.board-near) {
+   over it — and the row under a board without names, its flower and nothing
+   to read, the same as a game's, so that the flower stands where a game's
+   does. */
+.board-and-players > .player-name:last-child {
   font-size: calc(var(--top-row-scale) * 0.95 * var(--row-rem));
 }
 
@@ -5502,15 +5562,18 @@ input[type="color"]::-moz-color-swatch {
 }
 
 /*
-  What the lower row holds — the flower, the name, the score — drawn a quarter
-  of a line up, nearer the file letters it is read with. Only drawn there: the
-  row keeps its place and its height, so nothing under it, and nothing the
-  layout measured, moves. A board without names has a lift of its own: see
-  `.board-near`.
+  What the lower row holds — the flower, the name, the score, the game's
+  controls — drawn a quarter of a line up, nearer the file letters it is read
+  with, and then back down by 0.15 of the rows' own size, f₀: right under the
+  letters it read as crowding them. Only drawn there: the row keeps its place
+  and its height, so nothing under it, and nothing the layout measured, moves
+  — the line still stands a little higher in its row than it would unlifted,
+  with room under it. A board without names the same: its flower where a
+  game's stands. How far down: `--bottom-row-drop`.
 */
-.board-and-players > .player-name:last-child:not(.board-near) > * {
+.board-and-players > .player-name:last-child > * {
   position: relative;
-  top: -0.25em;
+  top: calc(var(--bottom-row-drop) * var(--row-rem) - 0.25em);
 }
 
 /* Cut short rather than wrapped; see the row above. */
@@ -5724,9 +5787,9 @@ input[type="color"]::-moz-color-swatch {
 
   The buttons at the row's own size of text rather than the panel's — they
   are part of the board's row, and grow and shrink with the boards — so the
-  ems here are the names' ems: each button 8 wide with its icon in the
-  middle, 2.5 between one and the next. Where the row is narrower than that
-  they give their width up first, down to their icons, and the gaps keep
+  ems here are the names' ems: each button its icon and its word, as on the
+  Live tab, 2.5 between one and the next. Where the row is narrower than that
+  they give their words up first, down to their icons, and the gaps keep
   theirs: those are what keep a slip of the pointer off the next button.
 */
 .player-controls {
@@ -5753,19 +5816,35 @@ input[type="color"]::-moz-color-swatch {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 8em;
-  padding: 0.08em 0.4em;
+  /* As wide as icon and word, and narrower only by cutting the word. */
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 0.45em;
+  padding: 0.08em 0.8em;
   font-size: 1em;
   line-height: 1.1;
+  /* On the ground the Live tab's box of the game has, and in its hairline: the same controls as there, in the same box. */
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
   border-radius: 0.3em;
 }
 
-/* The question's two answers are words, as wide as their words and room
-   either side of them — and in the title's colour, words and all, as the
-   question they answer is. */
-.player-controls .live-answer {
-  width: auto;
+/* The question's two answers, here and on the Live tab alike: in the title's
+   colour, words and all, as the question they answer is, on the ground and in
+   the hairline of the Live tab's box of the game. */
+.live-answer {
   color: var(--livery);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+}
+
+/* And under the board, words as wide as their words with room either side of
+   them, rather than the row's width for one icon. */
+.player-controls .live-answer {
+  /* Kept whole, as the question before them is not: the row's buttons
+     otherwise give way where it is short of room. */
+  flex: 0 0 auto;
+  width: auto;
   gap: 0.3em;
   padding-left: 1.5em;
   padding-right: 1.5em;
@@ -5785,9 +5864,52 @@ input[type="color"]::-moz-color-swatch {
   color: var(--invalid);
 }
 
+/*
+  Resign asking, after its first press: dressed as a draw's answers are — the
+  title's colour on the Live tab's ground, in its hairline — being a question
+  the reader is now answering. The flag stays red: it is still the one that
+  ends the game.
+*/
+.live-asking {
+  color: var(--livery);
+  background: var(--panel-bg);
+  border-color: var(--panel-border);
+}
+
+/*
+  The question mark, after the word: there all along and seen only while
+  asking, so the button is as wide asking as not and does not move from under
+  the pointer that is to press it again. Drawn rather than written, so the
+  button's words are the same whichever it is saying.
+*/
+.live-ask-word::after {
+  content: "?";
+  visibility: hidden;
+}
+
+.live-asking .live-ask-word::after {
+  visibility: visible;
+}
+
 .player-controls .live-control svg {
   width: 1em;
   height: 1em;
+  flex: none;
+}
+
+/* The word after the icon: what gives way, with an ellipsis, where the row
+   is short of room. */
+.live-control-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Under the board, at `--bottom-button-text` of the row's text. The icon
+   stays at the full size — the one that is left where the row is short of
+   room. */
+.player-controls .live-control-word {
+  font-size: calc(var(--bottom-button-text) * 1em);
 }
 
 /* The question before its answers, cut short where the row runs out, the answers kept whole. */
@@ -5845,12 +5967,10 @@ input[type="color"]::-moz-color-swatch {
   because a CSS transform replaces the attribute it would otherwise inherit.
 */
 /*
-  Petals of one colour, under either theme and round either side's disc: the
-  flower is one thing that opens, and what it says is whose move it is — which
-  the disc at the middle already carries.
-
-  The line round them is lighter than the panel's own for the same reason it is
-  there at all: to hold the shape without drawing seven rings.
+  Petals white round White's disc, under either theme: the line round them is
+  lighter than the panel's own for the same reason it is there at all, to hold
+  the shape without drawing seven rings. Round Black's, black, and outlined
+  in white as Black's disc is: see below.
 */
 .player-petal {
   fill: var(--petal);
@@ -5868,6 +5988,20 @@ input[type="color"]::-moz-color-swatch {
 .player-color-turn .player-petal {
   transform: rotate(var(--petal-turn)) scale(1);
   opacity: 1;
+}
+
+/*
+  Black's flower black through and through: the petals in the disc's own
+  black, and the white line round them that the disc has, so the whole flower
+  says the side's colour — and on a dark page is still a flower rather than a
+  gap in the row.
+*/
+.player-color-b .player-petal {
+  fill: #000000;
+  stroke: #ffffff;
+  /* The disc's own width: at White's thinner line, a white line this fine is
+     drawn half into the dark round it, and read grey beside the disc's. */
+  stroke-width: 1.6;
 }
 
 /*
@@ -5913,22 +6047,6 @@ input[type="color"]::-moz-color-swatch {
   margin-bottom: calc(0.55rem * var(--set-scale));
 }
 
-/*
-  Giving the game up is the one thing on this row that cannot be undone, so it
-  is drawn as the largest thing on it and held well away from the button beside
-  it: four ems, where the row's own gap is three quarters of one. A slip of the
-  mouse between the two should not be able to end a game.
-*/
-/*
-  An em of air on each side of the draw offer, over the 0.7rem every button
-  has: it sits between the two that cannot be undone and is the one most often
-  aimed at, so it is given a little more to aim at.
-*/
-.invite-actions > button:nth-child(2) {
-  padding-left: calc(1.7rem * var(--set-scale));
-  padding-right: calc(1.7rem * var(--set-scale));
-}
-
 /* The switch and the button it governs, together at the end of the row: what
    the link will do, and the link. */
 .share-actions {
@@ -5955,26 +6073,31 @@ input[type="color"]::-moz-color-swatch {
 }
 
 /*
-  One width for the two that offer something rather than do it — the draw and
-  the takeback. They are asked for in the same way and answered in the same way,
-  and two boxes of different sizes made them look like different kinds of thing.
+  The row's buttons all alike, as under the board: one width, one height, one
+  distance between each and the next. Different boxes made them look like
+  different kinds of thing, and a Resign held further off than the rest read
+  as not belonging to the row.
+
+  On one line wherever their words fit on one, which is what the row under the
+  board does: each set from nothing and grown towards the one width, so given
+  the same room they come out the same, and a narrow panel narrows them all,
+  down to their words, before anything is put on a line of its own. A least
+  width rather than this would wrap the row while the words still had room to
+  spare. One gap between each and the next, whatever the panel's width, as
+  under the board — room left over stays at the end of the row rather than
+  spreading them apart — and wide enough to keep a slip of the pointer off
+  the next button.
 */
 .invite-actions {
   --offer-width: calc(10.3rem * var(--set-scale));
+  column-gap: calc(1.5rem * var(--set-scale));
+  align-items: stretch;
 }
 
-.invite-actions > button:nth-child(2),
-.invite-actions > button:nth-child(3) {
-  min-width: var(--offer-width);
-}
-
-.invite-actions > button:first-child {
-  /* Half again as wide as its words ask for — 89px of text, held at 160. */
-  min-width: calc(10rem * var(--set-scale));
-  /* Four ems between the two, of which the row's own gap gives three quarters
-     of one. Written in root ems, which is what the four means: the button sets
-     its own text smaller, and an em here would be that smaller one. */
-  margin-right: calc(4rem * var(--set-scale) - 0.75rem * var(--set-scale));
+.invite-actions > button {
+  flex: 1 1 0;
+  min-width: max-content;
+  max-width: var(--offer-width);
 }
 
 /* A takeback under way, said for as long as it lasts. Boxed and at full
@@ -6242,6 +6365,10 @@ html.layout-computed.layout-scrolls-across {
 }
 
 .app-computed .app-header {
+  /* Its text at the panel's own size, as the rows over and under the boards
+     are: one size for everything that is read. The room round it stays the
+     page's. See `Metrics.header`. */
+  --header-rem: var(--lay-settings-em);
   position: absolute;
   left: var(--lay-header-x);
   top: var(--lay-header-y);
@@ -6338,18 +6465,6 @@ html.layout-computed.layout-scrolls-across {
   margin: 0;
 }
 
-/*
-  A board without names: its row under the board is shorter by
-  `--lay-near-lift`, and what is in it drawn up to where the stylesheet's own
-  lift puts it (see `.board-near`): the middle of a line set 0.25rem under
-  the board and lifted, rather than the middle of the shorter row. The row's
-  own box stays the one computed; only its contents stand higher.
-*/
-.app.app-computed .board-and-players > .player-name.board-near > * {
-  position: relative;
-  top: calc((0.25 + 0.5 * 1.32 * 0.95) * var(--row-rem) - var(--lay-near-lift) - 0.5 * var(--lay-bottom-h));
-}
-
 /* The boards, each its computed side, side by side or one over the other, the
    bars beside them as tall as they are. */
 .app.app-computed .board-with-bars {
@@ -6392,9 +6507,9 @@ html.layout-computed.layout-scrolls-across {
 .app.app-computed .board-and-players {
   --two-up-boards: var(--lay-boards-w);
   --two-up-size: var(--lay-side);
-  /* The rows over and under the boards to the boards' scale: their text,
-     the flowers and the names in it, and the room between them. See
-     `Metrics.rowEmPerBoard`. */
+  /* The rows over and under the boards at the panel's own size of text:
+     their text, the flowers and the names in it, and the room between them.
+     See `Layout.rowEm`. */
   --row-rem: var(--lay-row-em);
 }
 
@@ -6512,4 +6627,14 @@ html.layout-computed.layout-scrolls-across {
   right: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+/*
+  A row with the live game's controls in it: the name at its own width, and the
+  rest of the row the controls' — not the half a name's column and the
+  middle's left them, which cut the question a draw asks ("Alice offers a
+  draw") short with half the row standing empty beside the name.
+*/
+.player-name:has(> .player-controls) {
+  grid-template-columns: minmax(0, max-content) 0 minmax(0, 1fr);
 }

@@ -75,21 +75,50 @@ export default function TabBar<Id extends string>({
     been pushed to the end, the margin that pushed it is counted back in.
   */
   const [full, setFull] = useState(false);
+  const measure = () => {
+    const strip = row.current;
+    if (strip === null) {
+      return;
+    }
+    fitStrip(strip);
+    const last = strip.lastElementChild;
+    if (last === null) {
+      return;
+    }
+    const left =
+      strip.getBoundingClientRect().right - last.getBoundingClientRect().right + parseFloat(getComputedStyle(last).marginLeft);
+    setFull(left < FILLET_PX);
+  };
+  /*
+    The strip fitted again on every drawing, before the browser paints:
+    whatever changed it in that drawing — another tab selected, which is set
+    a little wider, or the panel given another width by the layout — has its
+    answer by the time the browser looks. Left to the watching below, the
+    strip was painted on two rows first, and the fitting, in the watcher's
+    own call, changed what it watches: one frame of tabs jumping, and
+    "ResizeObserver loop completed with undelivered notifications". The
+    watching stays for what no drawing of this one changes: a font arriving,
+    the window's zoom.
+
+    The fitting only — never whether the strip is full. That is state, and
+    setting it draws the strip again, with the last tab moved: where the
+    answer then turns over, as it can by a fraction of a pixel, a drawing that
+    sets it sets it again, without end — "Maximum update depth exceeded", and
+    the app gone. The watching sets it, which a tab moving does not wake.
+
+    Cheap: a row of a dozen tabs read where they stand, in a layout the
+    browser is about to work out anyway.
+  */
+  useLayoutEffect(() => {
+    if (row.current !== null) {
+      fitStrip(row.current);
+    }
+  });
   useLayoutEffect(() => {
     const strip = row.current;
     if (strip === null) {
       return;
     }
-    const measure = () => {
-      fitStrip(strip);
-      const last = strip.lastElementChild;
-      if (last === null) {
-        return;
-      }
-      const left =
-        strip.getBoundingClientRect().right - last.getBoundingClientRect().right + parseFloat(getComputedStyle(last).marginLeft);
-      setFull(left < FILLET_PX);
-    };
     measure();
     const watching = new ResizeObserver(measure);
     watching.observe(strip);

@@ -110,6 +110,12 @@ const NEEDS_MARGIN = 1.015;
 /** The box the window is measured by: see `.layout-window`. */
 const WINDOW_CLASS = "layout-window";
 
+/**
+ * How long after the window's last new size it is laid out for at once,
+ * rather than whenever React gets to it: see `usePageLayout`.
+ */
+const SIZE_SETTLE_MS = 150;
+
 /** The class the document carries while the page runs past the window's foot, and has a scrollbar for it: see `html.layout-scrolls`. */
 const SCROLLS_CLASS = "layout-scrolls";
 
@@ -193,6 +199,7 @@ export function usePageLayout(
     frame.className = WINDOW_CLASS;
     frame.setAttribute("aria-hidden", "true");
     document.body.append(frame);
+    let settling: number | undefined;
     const measure = (later: boolean) => {
       const box = frame.getBoundingClientRect();
       const bar = scrollbarWidth();
@@ -202,6 +209,17 @@ export function usePageLayout(
       const update = () => setSize((was) => (was !== null && was.w === w && was.h === h && was.bar === bar ? was : { w, h, bar }));
       if (later) {
         startTransition(update);
+        /*
+          And once the window has stood still a moment, its size for certain:
+          a transition is put off for whatever React holds more urgent, and
+          the panel's measuring pass, at the size before, was that — in
+          WebKit, a window dragged and let go was laid out for where it had
+          been for two or three seconds after, and then moved. Where the
+          transition has come already, this changes nothing: the size is the
+          same.
+        */
+        window.clearTimeout(settling);
+        settling = window.setTimeout(update, SIZE_SETTLE_MS);
       } else {
         update();
       }
@@ -217,6 +235,7 @@ export function usePageLayout(
     watching.observe(frame);
     return () => {
       watching.disconnect();
+      window.clearTimeout(settling);
       frame.remove();
       root.classList.remove(COMPUTED_CLASS, SCROLLS_CLASS, SCROLLS_ACROSS_CLASS);
       root.style.fontSize = "";

@@ -24,10 +24,12 @@
 */
 import { chromium } from "playwright";
 import { check, summary, extraChromeFlags, pause } from "./browser.mjs";
+import { withTestLayout } from "./testLayout.mjs";
 
 const BASE = (process.env.BASE ?? process.env.WS_BASE?.replace(/^ws/, "http") ?? "http://127.0.0.1:8787").replace(/\/$/, "");
 
-const browser = await chromium.launch({ args: extraChromeFlags() });
+/* Laid out by the test's own parameters, not the app's defaults: see `testLayout.mjs`. */
+const browser = withTestLayout(await chromium.launch({ args: extraChromeFlags() }));
 /* Each player a browser of their own, as two people at two machines are:
    one profile would be one person holding both seats. */
 const player = async (name) => {
@@ -172,6 +174,11 @@ const challenge = async (takebacks) => {
     return { a, b, ok: (await dialog(alice)) === null && (await dialog(bob)) === null && (await playing(alice)) && (await playing(bob)) };
   });
   check("both sides are at the game", started.ok, JSON.stringify(started));
+  /* The header says which game, by its number grouped as it is read out — the one in the link — two spaces after the names. */
+  const number = new URL(link).searchParams.get("play").replace(/(\d{3})(?=\d)/g, "$1 ");
+  const titles = await Promise.all([alice, bob].map((page) => page.evaluate(() => document.querySelector(".header-game-name")?.textContent ?? null)));
+  check("the header names the players and the game's number, on both sides",
+    titles.every((title) => title !== null && title.endsWith(`\u00a0\u00a0(${number})`) && /Bob|Alice/.test(title)), JSON.stringify({ number, titles }));
 };
 
 await bob.goto(BASE + "/");
@@ -389,13 +396,13 @@ await bob.evaluate(() => {
   };
 });
 /* By its words alone: the icon beside them is a "1" and a "2" drawn as text. */
-await alice.locator("button", { hasText: "Suggest draw" }).click({ timeout: 5000 });
+await alice.locator(".invite-actions button", { hasText: "Suggest draw" }).click({ timeout: 5000 });
 seen = await agreed("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b");
 check("the next change shows him one was missed, and his board catches up", seen.ok, JSON.stringify(seen));
 const said = await bob.evaluate(() => window.__heard.join("\n"));
 check("and says so in the console", /1 change missed; asking for the whole game again/.test(said), said);
 check("the offer that came after it reaches him too",
-  await bob.evaluate(() => [...document.querySelectorAll("button")].some((b) => b.textContent.includes("Accept draw"))));
+  await bob.evaluate(() => [...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Accept the draw")));
 check("asked in the title's colour", (await colourOf(bob, ".invite-question .from-opponent")) === blue,
   String(await colourOf(bob, ".invite-question .from-opponent")));
 check("the counters agree", (await counter(alice)) === (await counter(bob)) && /1 of 1/.test(await counter(bob)),
@@ -423,6 +430,11 @@ const underRow = (page) =>
     return {
       buttons: controls === null ? [] : [...controls.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()),
       question: document.querySelector(".player-controls.live-question .live-question-text")?.textContent ?? null,
+      /* How much of the question is cut off, in pixels: none, where the row has the room. */
+      questionCut: (() => {
+        const text = document.querySelector(".player-controls.live-question .live-question-text");
+        return text === null ? null : Math.max(0, text.scrollWidth - text.clientWidth);
+      })(),
       titles: controls === null ? [] : [...controls.querySelectorAll("button")].map((b) => b.title),
       lights: [...document.querySelectorAll(".player-live")].map((c) => c.getAttribute("class")),
       flowerLights: document.querySelectorAll(".player-color circle:not(.player-disc)").length,
@@ -440,6 +452,15 @@ check("the draw's icon in the title's colour, and the flag red, here and on the 
 check("each saying what it is and its key",
   ["Suggest draw (2)", "Resign (Shift + R)", ...(aliceRow.buttons.includes("Takeback") ? ["Takeback (Backspace)"] : [])]
     .every((title) => aliceRow.titles.includes(title)), JSON.stringify(aliceRow.titles));
+/* The Live tab's row in the same order as the row under the board, the things to do being the same — on one line. By
+   their words: the draw's icon is a "1" and a "2" drawn as text, before them. */
+const tabRow = await alice.evaluate(() =>
+  [...document.querySelectorAll(".invite-actions button")].map((b) => ({ said: b.textContent.replace(/^\d+/, "").trim(), top: Math.round(b.getBoundingClientRect().top) })));
+const inOrder = (said) => said.filter((one) => ["Takeback", "Suggest draw", "Resign"].includes(one));
+check("the Live tab's buttons in the order of the row under the board, on one line",
+  JSON.stringify(inOrder(tabRow.map((b) => b.said))) === JSON.stringify(inOrder(aliceRow.buttons)) &&
+    inOrder(aliceRow.buttons).length >= 2 && new Set(tabRow.map((b) => b.top)).size === 1,
+  JSON.stringify({ tab: tabRow, under: aliceRow.buttons }));
 check("and before \"In play\", one dot, green: Bob is on the line — and nothing in the flowers",
   aliceRow.lights.length === 1 && aliceRow.lights[0] === "player-live" && aliceRow.flowerLights === 0,
   JSON.stringify({ lights: aliceRow.lights, flowerLights: aliceRow.flowerLights }));
@@ -450,11 +471,16 @@ const asked = await until(async () => {
   const row = await underRow(bob);
   return { row, ok: row.question !== null };
 });
-check("offered from that row, the question takes Bob's: who offers it, and its two answers",
-  asked.ok && /Alice offers a draw/.test(asked.row.question) && asked.row.buttons.join() === "Accept the draw,Decline", JSON.stringify(asked.row));
-check("both answers in the title's colour, words and all",
+check("offered from that row, the question takes Bob's: who offers it, and its two answers, Decline first",
+  asked.ok && /Alice offers a draw/.test(asked.row.question) && asked.row.buttons.join() === "Decline the draw,Accept the draw", JSON.stringify(asked.row));
+/* At 1400 wide, the row under the board has the room, and the question is not to be cut short in it. */
+check("and the question whole: the controls given the row after Bob's name, not half of it",
+  asked.row.questionCut === 0, JSON.stringify(asked.row));
+check("both answers in the title's colour, words and all, under the board and on the Live tab alike",
   (await colourOf(bob, '.player-controls button[aria-label="Accept the draw"]')) === blue &&
-    (await colourOf(bob, ".player-controls .live-answer:not([aria-label])")) === blue);
+    (await colourOf(bob, '.player-controls button[aria-label="Decline the draw"]')) === blue &&
+    (await colourOf(bob, '.invite-question button[aria-label="Accept the draw"]')) === blue &&
+    (await colourOf(bob, '.invite-question button[aria-label="Decline the draw"]')) === blue);
 check("and the row is no taller for it: the boards do not move", asked.row.height === bobBefore.height,
   `${bobBefore.height} → ${asked.row.height}`);
 await key(bob, "d");
@@ -530,14 +556,64 @@ for (const page of [alice, bob]) {
   const shown = (await counter(page)).match(/of (\d+)/)?.[1];
   check(`${page.name}'s list counts what the board has`, shown !== undefined && row.includes(`${shown} half-moves`), `${row} / ${shown}`);
 }
-/* ---- Resigned by its key, Shift+R ---- */
+/* ---- Resign asks first; then resigned by its keys, Shift+R and Shift+Y ---- */
 
+/* Pressed once, as a person presses: the pointer left where it was. The button asks, blue with
+   its flag still red, as wide as before — and the game goes on. */
+const resignButton = bob.locator('.player-controls button[aria-label="Resign"]');
+const resignBox = await resignButton.boundingBox();
+await bob.mouse.move(resignBox.x + resignBox.width / 2, resignBox.y + resignBox.height / 2);
+await bob.mouse.down();
+await bob.mouse.up();
+const asking = await bob.evaluate(() => {
+  const button = document.querySelector(".player-controls .live-control-resign");
+  const mark = getComputedStyle(button.querySelector(".live-ask-word"), "::after");
+  return { label: button.getAttribute("aria-label"), mark: mark.content, shown: mark.visibility, colour: getComputedStyle(button).color,
+    flag: getComputedStyle(button.querySelector("svg")).color, width: button.getBoundingClientRect().width };
+});
+check("Resign pressed once asks \"Resign?\", in the title's colour, its flag still red, no wider — and nothing is resigned",
+  asking.label === "Resign?" && asking.mark === '"?"' && asking.shown === "visible" && asking.colour === blue &&
+    asking.flag === "rgb(198, 40, 40)" && Math.abs(asking.width - resignBox.width) < 0.5 &&
+    (await alice.locator(".invite-actions .live-control-resign").count()) === 1,
+  JSON.stringify({ asking, before: resignBox.width }));
+/* And the pointer moved off it, the question taken back. */
+await bob.mouse.move(1, 1);
+check("and the pointer moved off, it is Resign again",
+  (await bob.evaluate(() => document.querySelector(".player-controls .live-control-resign").getAttribute("aria-label"))) === "Resign");
+
+/* The key asks as the button does, on every Resign button at once; Escape takes it back; asked again and
+   answered by Shift+Y, he has resigned. */
+const resignLabels = (page) => page.evaluate(() =>
+  [...document.querySelectorAll(".live-control-resign")].map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()));
 await key(bob, "Shift+R");
+const keyAsked = await until(async () => {
+  const labels = await resignLabels(bob);
+  return { labels, ok: labels.length >= 1 && labels.every((one) => one === "Resign?") };
+});
+check("Shift+R once asks on every Resign button Bob has, and resigns nothing", keyAsked.ok &&
+  (await alice.locator(".invite-actions .live-control-resign").count()) === 1, JSON.stringify(keyAsked));
+await bob.keyboard.press("Escape");
+const keyUnasked = await until(async () => {
+  const labels = await resignLabels(bob);
+  return { labels, ok: labels.length >= 1 && labels.every((one) => one !== "Resign?") };
+});
+check("and another key takes the question back", keyUnasked.ok, JSON.stringify(keyUnasked));
+/* Asked again, and Shift+R a second time asks and no more: the answer is its own key. */
+await key(bob, "Shift+R");
+await until(async () => ({ ok: (await resignLabels(bob)).includes("Resign?") }));
+await key(bob, "Shift+R");
+await bob.waitForTimeout(500);
+const twice = { labels: await resignLabels(bob), title: await bob.evaluate(() => document.querySelector(".player-controls .live-control-resign")?.title ?? null) };
+check("Shift+R twice still only asks, and the button says the answer is Shift + Y",
+  twice.labels.length >= 1 && twice.labels.every((one) => one === "Resign?") && /Shift \+ Y/.test(twice.title ?? "") &&
+    (await alice.locator(".invite-actions .live-control-resign").count()) === 1,
+  JSON.stringify(twice));
+await key(bob, "Shift+Y");
 const resigned = await until(async () => ({
   ok: await alice.evaluate(() => /resign/i.test(document.querySelector("#panel-match")?.textContent ?? "")) &&
     (await alice.locator(".invite-actions button", { hasText: /^Resign$/ }).count()) === 0,
 }));
-check("Bob resigns by Shift+R, and Alice's game is over", resigned.ok, JSON.stringify(resigned));
+check("Bob resigns by Shift+R and Shift+Y, and Alice's game is over", resigned.ok, JSON.stringify(resigned));
 check("and she is told so, in the title's colour", (await notice(alice)) === "Bob has resigned." && (await colourOf(alice, ".invite-notice")) === blue,
   `${await notice(alice)} / ${await colourOf(alice, ".invite-notice")}`);
 check("while Bob, who resigned, is told nothing of the kind", (await notice(bob)) === null, String(await notice(bob)));

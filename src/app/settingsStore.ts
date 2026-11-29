@@ -95,6 +95,9 @@ let lastText: string | null = null;
  * one that was is put back.
  */
 function put(state: Omit<StoredPresets, "savedAt">): void {
+  if (stopped) {
+    return;
+  }
   const body = bodyOf(state);
   /* Nothing is written twice. What counts as a change upstream is a new
      settings object, and a tab that has only been opened has one of those. */
@@ -133,6 +136,30 @@ export function saveSettings(state: Omit<StoredPresets, "savedAt">): void {
     return;
   }
   timer = setTimeout(flushSettings, SAVE_EVERY_MS);
+}
+
+/*
+  Whether the settings are no longer written at all: from the preferences
+  being thrown away until the page that threw them away is gone. See
+  `stopSavingSettings`.
+*/
+let stopped = false;
+
+/**
+ * Writes nothing more, ever, on this page: anything gathered and not yet
+ * written is dropped, and the clock stopped.
+ *
+ * For the preferences being cleared, with the page about to open again: what
+ * this page holds is what was just thrown away, and its going away would
+ * otherwise write it back.
+ */
+export function stopSavingSettings(): void {
+  stopped = true;
+  waiting = null;
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+  }
 }
 
 /**

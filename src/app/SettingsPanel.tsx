@@ -2,6 +2,7 @@ import InfoButton from "./InfoButton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import AboutBuild from "./AboutBuild";
 import AttackTable from "./AttackTable";
+import { clearPreferences } from "./clearPreferences";
 import ColorField from "./ColorField";
 import NumberField from "./NumberField";
 import NumberInput from "./NumberInput";
@@ -92,6 +93,24 @@ interface SettingsPanelProps {
   onKeyBindings: (bindings: KeyBindings) => void;
 }
 
+/**
+ * The words of a button pressed twice to do what it does: as they are, and
+ * after the first press as a question. Both are always there, one over the
+ * other and one of them hidden, so the button is as wide as the longer one
+ * from the start. A button that grew by its question mark pushed the row it
+ * stood in onto two lines, the button went out from under a pointer that had
+ * not moved, which is what takes the question back — and the second press
+ * found the first one undone, every time.
+ */
+function AskedTwice({ asking, said }: { asking: boolean; said: string }) {
+  return (
+    <span className="asked-twice">
+      <span className={asking ? "asked-twice-hidden" : undefined}>{said}</span>
+      <span className={asking ? undefined : "asked-twice-hidden"}>{`${said}?`}</span>
+    </span>
+  );
+}
+
 export default function SettingsPanel({
   group,
   settings,
@@ -126,6 +145,7 @@ export default function SettingsPanel({
     finished by accident.
   */
   const [forgetting, setForgetting] = useState(false);
+  const [clearing, setClearing] = useState(false);
   /*
     Whether the app is writing down what it does, which is not a setting.
 
@@ -816,15 +836,10 @@ export default function SettingsPanel({
           </div>
 
           {/* About the screen, like the two boards over it, and kept in this
-              browser as they are. */}
+              browser as they are: in the same column down the left, the switch
+              and under it the parameters it is weighed by. */}
           {allowScrolling !== null && (
-            <div className="board-controls settings-logging settings-ask">
-              {/* At the other end of the line from the switch, as the logging
-                  line has its button: what the layout weighs scrolling
-                  against, beside whether it may scroll at all. */}
-              <button type="button" className="reset-button" onClick={onLayoutParams}>
-                Advanced layout parameters…
-              </button>
+            <div className="settings-column">
               <ToggleField
                 id="allow-scrolling"
                 label="Allow scrolling"
@@ -832,13 +847,17 @@ export default function SettingsPanel({
                 checked={allowScrolling}
                 onChange={onAllowScrolling}
               />
+              <button type="button" className="reset-button" onClick={onLayoutParams}>
+                Advanced layout parameters…
+              </button>
             </div>
           )}
 
           {/* Above the two file buttons rather than below them: it is about
               the presets over it — what happens to settings that have nowhere
-              to be saved — and not about the files under it. */}
-          <div className="board-controls settings-logging settings-ask">
+              to be saved — and not about the files under it. In the column
+              too. */}
+          <div className="settings-column">
             <ToggleField
               id="ask-before-discard"
               label="Ask before discarding unsaved settings"
@@ -902,11 +921,13 @@ export default function SettingsPanel({
             the settings stop.
           */}
           <div className="settings-tail">
-          <div className="board-controls settings-logging">
-            {/* At the other end of the line from the switch: one throws
-                something away and the other turns something on, and they have
-                nothing to do with each other beyond both being about this
-                browser rather than about the settings. */}
+          {/* The two that throw away what this browser has kept, on a line
+              of their own, and the logging switch under them on its own: one
+              throws something away and the other turns something on, and they
+              have nothing to do with each other beyond both being about this
+              browser rather than about the settings. Shared, the line had no
+              room for a button's question mark and wrapped under the pointer. */}
+          <div className="board-controls settings-forget">
             <button
               type="button"
               className="reset-button"
@@ -929,8 +950,34 @@ export default function SettingsPanel({
               onMouseLeave={() => setForgetting(false)}
               onBlur={() => setForgetting(false)}
             >
-              {forgetting ? "Remove all stashes?" : "Remove all stashes"}
+              <AskedTwice asking={forgetting} said="Remove all stashes" />
             </button>
+            {/* Beside it, and asked twice the same way: the other thing on the
+                tab that throws away what this browser has kept. What it keeps
+                is what the other one throws away — the stashes — and the live
+                games; see `clearPreferences`. */}
+            <button
+              type="button"
+              className="reset-button"
+              title={
+                clearing
+                  ? "Press again to throw them away and open the app afresh"
+                  : "Throw away every preference this browser has kept — settings, layout, keys, measurements — and open the app afresh. Stashes and live games are kept."
+              }
+              onClick={() => {
+                if (!clearing) {
+                  setClearing(true);
+                  return;
+                }
+                clearPreferences();
+              }}
+              onMouseLeave={() => setClearing(false)}
+              onBlur={() => setClearing(false)}
+            >
+              <AskedTwice asking={clearing} said="Clear all saved preferences" />
+            </button>
+          </div>
+          <div className="board-controls settings-logging">
             <ToggleField
               id="client-logging"
               label="Enable client logging"

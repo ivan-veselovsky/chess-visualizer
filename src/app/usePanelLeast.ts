@@ -461,13 +461,17 @@ function measureTabs(
      list is with the panel as wide as it can be, which is as wide as it gets
      — it stops short of its longest name where the stylesheet says so. */
   const widths = new Map<number, { fen: number; library: number; widest: number }>();
+  /* One canvas for the pass, and each field's font read once at a size: a canvas made, and the field's style worked
+     out again, for every one of the library's names at every size tried, was a second of the first pass. */
+  const pen = document.createElement("canvas").getContext("2d");
   const widthsNow = () => {
     let read = widths.get(text);
     if (read === undefined) {
       column.style.width = `${rooms.rightMost}px`;
+      const libraryFont = library === null ? "" : fontOf(library);
       read = {
-        fen: fen === null ? 0 : textWidth(fen, DEFAULT_POSITION),
-        library: library === null ? 0 : Math.max(0, ...libraryNames.map((option) => textWidth(library, option.text))),
+        fen: fen === null ? 0 : textWidth(pen, fontOf(fen), DEFAULT_POSITION),
+        library: library === null ? 0 : Math.max(0, ...libraryNames.map((option) => textWidth(pen, libraryFont, option.text))),
         widest: library === null ? Infinity : contentWidth(library),
       };
       widths.set(text, read);
@@ -515,6 +519,45 @@ function measureTabs(
     return { height: (bar?.offsetHeight ?? 0) + tallest, cut };
   };
   const shares = new Map<string, number>();
+
+  /*
+    The fonts come in after the first pass, as a rule, whatever they are:
+    their news waits for the pass to give the page back. And the page's own
+    face, the pieces in written moves, is made from fonts already on the
+    machine (see `useFiguresLoaded`) — so the table measured before them is,
+    nearly always, the table measured with them. Every tab measured over again
+    for it was a second pass as long as the first, a second or more after the
+    page opened, holding every press made then: Boards only came a second late,
+    or was missed, the header having moved under the pointer meanwhile.
+
+    So that table is tried first, where there is one: its smallest and its
+    largest row each measured again at its narrowest and its widest width, and
+    at the narrowest width nothing is cut at, and an em's quarter under it —
+    and taken as the fonts' where every one says what it said. Where one does
+    not, every row is measured, as before.
+  */
+  let withFonts = "";
+  if (content === "true" && tables.get("true") === undefined) {
+    const before = tables.get("false");
+    if (before !== undefined && before.table.rows.length > 0) {
+      const rows = before.table.rows;
+      const same = [rows[0], rows[rows.length - 1]].every((row) => {
+        setText(row.f);
+        const last = row.widths.length - 1;
+        const heightsSame = [0, last].every((index) => at(row.widths[index] * row.f).height / row.f === row.heights[index]);
+        const edgeSame =
+          !Number.isFinite(row.uncut) ||
+          (at(row.uncut * row.f).cut === null && (row.uncut * row.f - row.f / 4 <= 0 || at(row.uncut * row.f - row.f / 4).cut !== null));
+        return heightsSame && edgeSame;
+      });
+      if (same) {
+        tables.set("true", { table: before.table, added: new Map(before.added), tall: before.tall });
+      }
+      withFonts = same
+        ? "the table measured before them, the same where tried: kept"
+        : "the table measured before them, not the same: measured again";
+    }
+  }
 
   /* The table as kept for what the tabs hold, the rows the room asks for
      that it has not got measured: the narrowest width nothing is cut at,
@@ -680,6 +723,7 @@ function measureTabs(
     measured: { table, checks },
     said: {
       "measures taken": `${measures}, in ${(performance.now() - started).toFixed(1)}ms`,
+      ...(withFonts === "" ? {} : { "the fonts in": withFonts }),
       "tabs drawn": drawn === "all" ? `every one; standing tall: ${tall?.join(", ") ?? "none"}` : `those standing tall, and the open one: ${tall?.join(", ") ?? "none"}`,
       "rows measured": measuredRows.length === 0 ? "none: all kept" : measuredRows.map((f) => `${f}px`).join(", "),
       "the page's width added": `${Math.floor(rooms.belowWidth)}px, in ${widthsAdded} row${widthsAdded === 1 ? "" : "s"}; ${pointsAdded} measured exactly`,
@@ -703,15 +747,19 @@ function measureTabs(
   };
 }
 
-/** How wide a line of text is in a field's own font. */
-function textWidth(field: HTMLElement, text: string): number {
+/** A field's own font, as a canvas is told it. */
+function fontOf(field: HTMLElement): string {
   const style = getComputedStyle(field);
-  const context = document.createElement("canvas").getContext("2d");
-  if (context === null) {
+  return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+}
+
+/** How wide a line of text is in a font: see `fontOf`. Nothing, where there is no canvas to measure on. */
+function textWidth(pen: CanvasRenderingContext2D | null, font: string, text: string): number {
+  if (pen === null) {
     return 0;
   }
-  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  return context.measureText(text).width;
+  pen.font = font;
+  return pen.measureText(text).width;
 }
 
 /** The width a field has for its text: its own, less its padding and border. */

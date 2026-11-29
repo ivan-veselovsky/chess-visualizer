@@ -28,7 +28,7 @@ Let your visual intuition do the work.**
 
     npm install
     npm run dev                          # the visualizer alone
-    npm run build && npx wrangler dev    # ...with the two-player server
+    npm run build && npx wrangler dev --port 8888  # ...with the two-player server
     npm test                             # unit tests
     npm run test:all-local               # unit and browser suites
     ./test-local.sh                      # two-player protocol suites

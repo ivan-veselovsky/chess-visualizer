@@ -134,7 +134,7 @@ import ChallengeDialog from "./friend/ChallengeDialog";
 import InviteDialog from "./friend/InviteDialog";
 import GameDetails from "./friend/GameDetails";
 import { gameHere } from "./friend/connection";
-import { loadGame, seatOf } from "./friend/storage";
+import { loadGame, seatOf, spellGameId } from "./friend/storage";
 import JoinDialog from "./friend/JoinDialog";
 import { logging, note, say } from "./friend/log";
 import ForgetIcon from "./ForgetIcon";
@@ -3047,6 +3047,56 @@ export default function App() {
   const liveKeys = useRef({ friend, takeback, undoTakeback });
   liveKeys.current = { friend, takeback, undoTakeback };
   const liveGameOn = friend.phase.kind === "playing" && friend.phase.over === null;
+
+  /*
+    Resign asking, after a first press of either of its buttons or of its
+    key: one question, shown on both buttons, and answered by a second press
+    of either, or by the key that says yes (Shift+Y). See `askedTwice`. Held in a ref as well as in
+    state, so that the key's second press, coming before the first one's
+    render, still finds the question asked.
+  */
+  const [resignAsking, setResignAsking] = useState(false);
+  const resignAsked = useRef(false);
+  const askResign = useCallback((asking: boolean) => {
+    resignAsked.current = asking;
+    setResignAsking(asking);
+  }, []);
+  /* No game, no question: one left standing would be there for the next. */
+  if (!liveGameOn && resignAsking) {
+    resignAsked.current = false;
+    setResignAsking(false);
+  }
+  /*
+    Taken back by anything else done meanwhile: another key — not Shift, Ctrl
+    and the rest on their own, which is how Shift+R itself starts — or a press
+    of the pointer anywhere but on a Resign button. The buttons take it back
+    themselves when the pointer leaves them; this is for the question the key
+    asked, with the pointer somewhere else.
+  */
+  useEffect(() => {
+    if (!resignAsking) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      const action = actionFor(keys, event);
+      if (["Shift", "Control", "Alt", "Meta"].includes(event.key) || action === "resign" || action === "confirmResign") {
+        return;
+      }
+      askResign(false);
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest(".live-control-resign") !== null) {
+        return;
+      }
+      askResign(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+    };
+  }, [resignAsking, keys, askResign]);
   useEffect(() => {
     if (!liveGameOn) {
       return;
@@ -3077,7 +3127,15 @@ export default function App() {
       }
       event.preventDefault();
       if (action === "resign") {
-        game.resign();
+        /* Asked first, as its buttons are; answered by its own key, not by
+           this one again. */
+        askResign(true);
+      } else if (action === "confirmResign") {
+        /* Yes — to a question that was asked, and at no other time. */
+        if (resignAsked.current) {
+          askResign(false);
+          game.resign();
+        }
       } else if (action === "offerDraw") {
         if (phase.drawOffered === null) {
           game.offerDraw();
@@ -3092,7 +3150,7 @@ export default function App() {
     };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
-  }, [liveGameOn, keys]);
+  }, [liveGameOn, keys, askResign]);
 
   /*
     The page's own keys: full screen and boards only, on and off. At any time, whatever is on
@@ -3654,23 +3712,6 @@ export default function App() {
       live = false;
     };
   }, []);
-  /*
-    The row under a board without names — the near side's flower and nothing
-    to read — drawn up by this much into the strip of file letters, as
-    `--near-row-lift` draws it where the stylesheet lays the page out: 15px of
-    16px text, here in ems of the rows' own text, which the computed layout
-    sets to the boards' scale: see `Metrics.rowEmPerBoard`.
-
-    The strip it is given then reaches as far down as the flower does, and a
-    little further, rather than a line's height less the lift: the flower is
-    the one thing in it, and its petals reach past the line it is set in.
-    Where its middle is — the middle of a line of 0.95em type at 1.32, set
-    0.25em under the boards and lifted — and how far a petal reaches from it:
-    the tip 23.6 of the 24 units the 0.8em flower is drawn in, and half its
-    0.9-unit outline. Then a tenth of an em, so the tip is not on the edge.
-  */
-  const nearLiftEm = atAGame ? 0 : 15 / 16;
-  const nearFlowerReachEm = 0.25 + (1.32 * 0.95) / 2 - 15 / 16 + ((23.6 + 0.45) / 24) * 0.8 + 0.1;
   /* A bar's width in ems of its own text: see `Metrics.bar`. The editor's
      palette a little wider than the men in a bar, these being taken hold of
      rather than counted. */
@@ -3680,7 +3721,7 @@ export default function App() {
     scrolling,
     twoBoard ? 2 : 1,
     menBars,
-    { bar: barEms, bottomRow: atAGame ? DEFAULT_METRICS.bottomRow : nearFlowerReachEm, params },
+    { bar: barEms, params },
     panelMeasured,
     !boardsOnly
   );
@@ -3711,11 +3752,12 @@ export default function App() {
           "--lay-group-h": px(laid.group.h),
           "--lay-top-h": px(laid.top.h),
           "--lay-bottom-h": px(laid.bottom.h),
-          "--lay-near-lift": px(nearLiftEm * laid.rowEm),
-          /* The rows over and under the boards, to the boards' scale: see `Metrics.rowEmPerBoard`. */
+          /* The rows over and under the boards, at the panel's own size of text: see `Layout.rowEm`. */
           "--lay-row-em": px(laid.rowEm),
           /* The panel's text against the page's: see `--set-scale` in the stylesheet. */
           "--lay-settings-scale": String(laid.settingsEm / laid.em),
+          /* And that size itself, for the header's text: see `--header-rem` in the stylesheet. */
+          "--lay-settings-em": px(laid.settingsEm),
           /* And the panel's own, set smaller than that where it has to be to fit: see `Layout.panelScale`. */
           "--lay-panel-scale": String((laid.settingsEm * laid.panelScale) / laid.em),
           "--lay-side": px(laid.boards[0].w),
@@ -3737,9 +3779,14 @@ export default function App() {
 
   const isUnsaved =
     friend.phase.kind === "waiting" || (friend.phase.kind === "playing" && friend.phase.over === null) ? false : unsaved();
+  /* A game being played says which one, by its number as it is read out — the
+     one the other player was given, and the one the Live tab's list goes by —
+     two spaces after the names, so it reads as said about them rather than
+     part of the second. Spaces that do not break, which the page would
+     otherwise fold into one. */
   const boardTitle =
     named !== null && (friend.phase.kind === "playing" || friend.phase.kind === "waiting")
-      ? `${named.names.w} \u2013 ${named.names.b}`
+      ? `${named.names.w} \u2013 ${named.names.b}\u00a0\u00a0(${spellGameId(friend.phase.gameId)})`
       : (title ?? (isUnsaved ? "Untitled" : null));
 
   return (
@@ -4186,6 +4233,8 @@ export default function App() {
                         onOfferDraw={friend.offerDraw}
                         onAnswerDraw={friend.answerDraw}
                         onResign={friend.resign}
+                        resignAsking={resignAsking}
+                        onResignAsking={askResign}
                       />
                     ) : boardsOnly && friend.phase.kind === "playing" && friend.notice?.from === "opponent" ? (
                       /* And once it is over, what the opponent did to end
@@ -4851,6 +4900,8 @@ export default function App() {
                 onUndoTakeBack={friend.undoTakeBack}
                 onLeave={friend.leave}
                 onResign={friend.resign}
+                resignAsking={resignAsking}
+                onResignAsking={askResign}
                 keys={keys}
                 onOfferDraw={friend.offerDraw}
                 onAnswerDraw={friend.answerDraw}

@@ -164,13 +164,42 @@ export const DEFAULT_GAPS: Gaps = {
 };
 
 /**
+ * The window the text is calibrated at, in CSS pixels, and the page's text in
+ * it by default: the "base". Everywhere else the text is in proportion to the
+ * square root of the window's area against this one's — see `emsOf` and
+ * `scaleFor` — and the panel's, past it, more slowly: see `settingsGrowth`.
+ * The reader may set another: see `LayoutParams.baseText`.
+ *
+ * 16 for a long while, the browser's own default; 17 since the panel's text
+ * became the page's size rather than three quarters of it — see
+ * `settingsSize` — and the rows over and under the boards and the header
+ * the panel's, tried by eye at 17, 18 and 20.
+ */
+export const CALIBRATION_WIDTH_PX = 1400;
+export const CALIBRATION_HEIGHT_PX = 950;
+export const BASE_TEXT_PX = 17;
+
+/**
+ * The height of the row under the boards — the near player's flower and
+ * name, the score, and in a game being played its buttons — in ems of the
+ * rows' own text, f₀ (see `Layout.rowEm`): what the layout keeps for it
+ * under every board, and takes out of the height the boards could have had.
+ *
+ * Its line of text is set at 1.14 of f₀ (`--top-row-scale` × 0.95 in the
+ * stylesheet), a line of that 1.5 of f₀ tall, drawn a quarter of its own
+ * size up, and then down by `--bottom-row-drop` of f₀: its foot at about
+ * 1.22 + that drop. A row less tall than that has the line run out of its
+ * foot into the gap under it; a taller one leaves the room under the line.
+ * 1.55 since the row was first laid out.
+ */
+export const BOTTOM_ROW_EM = 2.0;
+
+/**
  * The sizes of everything but the boards, in ems of the page's text: taken from
  * the stylesheet as it stood when the layout was moved here, so a desktop
  * window comes out much as it did.
  */
 export interface Metrics {
-  /** The text's size, against the square root of the window's area. Calibrated so that a 1400 × 950 window has 16px text. */
-  emPerRootArea: number;
   /**
    * How the panel's text grows past the window the text is calibrated at, as
    * the power of `LayoutInput.scale` it grows by: 1 as the page's text does, ½
@@ -187,25 +216,20 @@ export interface Metrics {
   settingsSize: number;
   /** The spaces between the regions and round the page: see `Gaps`. */
   gaps: Gaps;
-  /** The header's own line. */
+  /**
+   * The header's own line, in ems of its own text rather than the page's:
+   * the panel's own size, f₀, as the rows over and under the boards are —
+   * the app's name, the game's and the links being text to read. See
+   * `--header-rem` in the stylesheet.
+   */
   header: number;
   /**
    * The row over the boards — the line of moves, or a name — and the row
-   * under them, in ems of their own text rather than the page's: see
-   * `rowEmPerBoard`.
+   * under them, in ems of their own text rather than the page's: the panel's
+   * own size, f₀ — see `Layout.rowEm`.
    */
   topRow: number;
   bottomRow: number;
-  /**
-   * The rows' text against a board's side, so that the line of moves, the
-   * flowers and the names grow and shrink with the boards they are about:
-   * a sixth of a square, which is the page's own 16px beside a board of
-   * 811px, as 1400 × 950 has. Never under the least the page's text may be
-   * — see `LayoutInput.minEm` — the rows being read, not looked at; which
-   * they can be held at, unlike the bars, as their height is laid out from
-   * it. Not in ems: a ratio.
-   */
-  rowEmPerBoard: number;
   /**
    * One bar of men, in ems of its own text rather than the page's: the bar
    * is drawn to the board's scale, not the text's — see `barEmPerBoard`.
@@ -337,21 +361,48 @@ export interface LayoutParams {
   text: number;
   /** How steeply a layout's worth falls under E's floor: not a cost, a steepness. */
   steepness: number;
+  /**
+   * Not a cost either: the page's text at the window it is calibrated at, in
+   * CSS pixels — the "base" — and so the panel's own size, f₀, and the rows'
+   * over and under the boards. See `BASE_TEXT_PX`, its default, and `emsOf`.
+   * Never taken as under `MIN_TEXT_PX`.
+   */
+  baseText: number;
 }
 
-export const DEFAULT_LAYOUT_PARAMS: LayoutParams = { scroll: 0.35, down: 1, across: 2, panelDown: 2, panelAcross: 4, stack: 0.8, text: 2, steepness: 5 };
+export const DEFAULT_LAYOUT_PARAMS: LayoutParams = {
+  scroll: 0.4,
+  down: 1,
+  across: 2,
+  panelDown: 2,
+  panelAcross: 4,
+  stack: 0.8,
+  /* Low enough that the panel's text gives a little before the boards give
+     much — at 0.35 a tenth smaller costs about what boards 8% smaller in
+     area do — chosen by eye with the text at the page's own size: at 2, set
+     when it was three quarters of it, it held the text whole at nearly any
+     cost to the boards; 0.4 held it a little more than wanted. */
+  text: 0.35,
+  steepness: 5,
+  baseText: BASE_TEXT_PX,
+};
 
 export const DEFAULT_METRICS: Metrics = {
-  emPerRootArea: 16 / Math.sqrt(1400 * 950),
   settingsGrowth: 0.5,
-  settingsSize: 0.75,
+  /*
+    The panel's text the page's own size: its f₀, the size a smaller text is
+    weighed against (see `LayoutParams.text`). It was three quarters of it,
+    which kept the text small before any cost had a say — what the reader
+    sees of k_q is the text kept from shrinking under f₀, and at three
+    quarters there was seldom anything to keep it from.
+  */
+  settingsSize: 1,
   gaps: DEFAULT_GAPS,
   header: 2.06,
   topRow: 1.75,
-  bottomRow: 1.55,
+  bottomRow: BOTTOM_ROW_EM,
   bar: 1.7,
   barEmPerBoard: 64 / 536 / 3 / 1.7,
-  rowEmPerBoard: 64 / 536 / 6,
   panelMinChars: 62,
   panelMinLines: 15,
   charEm: 0.48,
@@ -415,7 +466,13 @@ export interface Layout {
   panelAcross: number;
   /** And the bars of men's, which goes with the boards: see `Metrics.barEmPerBoard`. */
   barEm: number;
-  /** And the rows' over and under the boards, which does as well: see `Metrics.rowEmPerBoard`. */
+  /**
+   * And the rows' over and under the boards: the panel's own size, f₀ —
+   * `settingsEm`, not set smaller with the panel's. Text to be read, as the
+   * panel's is, and at the same size, rather than at the boards' scale: a
+   * sixth of a square, as they were, read small beside a large panel and
+   * large beside a small one.
+   */
   rowEm: number;
   /** The window's height over its width, as asked. */
   aspect: number;
@@ -454,8 +511,9 @@ export interface Layout {
  */
 function emsOf(input: LayoutInput, metrics: Metrics): { em: number; settingsEm: number } {
   const minEm = input.minEm ?? 0;
-  /* The area's square root, the window being 1 wide: √(1 × aspect). */
-  const em = metrics.emPerRootArea * Math.sqrt(input.aspect);
+  /* The base against the calibrated window's area's square root, and this one's — the window being 1 wide: √(1 × aspect). */
+  const base = Math.max(metrics.params.baseText, MIN_TEXT_PX);
+  const em = (base / Math.sqrt(CALIBRATION_WIDTH_PX * CALIBRATION_HEIGHT_PX)) * Math.sqrt(input.aspect);
   const scale = input.scale ?? 1;
   const slower = scale > 1 ? scale ** (metrics.settingsGrowth - 1) : 1;
   return { em: Math.max(em, minEm), settingsEm: Math.max(em * slower * metrics.settingsSize, minEm) };
@@ -472,26 +530,14 @@ function sideAcross(input: LayoutInput, metrics: Metrics, em: number, room: numb
   return free / (count + input.bars * metrics.bar * metrics.barEmPerBoard);
 }
 
-/** The rows' text over and under boards of this side: see `Metrics.rowEmPerBoard`. */
-function rowEmFor(input: LayoutInput, metrics: Metrics, side: number): number {
-  return Math.max(metrics.rowEmPerBoard * side, input.minEm ?? 0);
-}
-
 /**
  * A board's side, where `count` of them, one over the other, share `room`
  * down with the rows over and under them — the gaps between the boards
- * already taken off it. The rows go with the boards, so the side is what the
- * two together come to; and where that would set the rows' text under the
- * least, it is held there, and the boards have what the rows then leave.
+ * already taken off it: what the rows leave, their text being `rowEm` —
+ * see `Layout.rowEm`.
  */
-function sideDown(input: LayoutInput, metrics: Metrics, room: number, count: number): number {
-  const rows = metrics.topRow + metrics.bottomRow;
-  const minEm = input.minEm ?? 0;
-  const scaled = room / (count + rows * metrics.rowEmPerBoard);
-  if (metrics.rowEmPerBoard * scaled >= minEm) {
-    return scaled;
-  }
-  return (room - rows * minEm) / count;
+function sideDown(metrics: Metrics, rowEm: number, room: number, count: number): number {
+  return (room - (metrics.topRow + metrics.bottomRow) * rowEm) / count;
 }
 
 /**
@@ -522,7 +568,7 @@ export function panelRooms(input: LayoutInput): { belowWidth: number; rightHeigh
   const inside = 1 - 2 * g.pageSide * em;
   return {
     belowWidth: inside,
-    rightHeight: input.aspect - (g.pageTop + metrics.header + g.underHeader + g.pageBottom) * em,
+    rightHeight: input.aspect - (g.pageTop + g.underHeader + g.pageBottom) * em - metrics.header * settingsEm,
     rightMost: Math.min(inside - g.panel * em, metrics.panelMaxWidth * settingsEm),
     leastText: Math.min(settingsEm, input.minEm ?? 0),
     ownText: settingsEm,
@@ -564,6 +610,8 @@ function arranged(
   const m = (ems: number) => ems * em;
   /* The panel's text's sizes: how wide it may be at most. */
   const ms = (ems: number) => ems * settingsEm;
+  /* The rows' text over and under the boards: the panel's own size. See `Layout.rowEm`. */
+  const rowEm = settingsEm;
   if (panelPlace === "right" && least.right === null) {
     return null;
   }
@@ -572,7 +620,7 @@ function arranged(
   const g = metrics.gaps;
   const gap = m(g.betweenBoards);
   const left = m(g.pageSide);
-  const above = m(g.pageTop + metrics.header + g.underHeader);
+  const above = m(g.pageTop + g.underHeader) + ms(metrics.header);
   const inside = 1 - 2 * left;
 
   /*
@@ -601,13 +649,12 @@ function arranged(
   const side = Math.min(
     sideAtMost,
     flow === "row"
-      ? Math.min(sideAcross(input, metrics, em, across - (boards - 1) * gap, boards), sideDown(input, metrics, down, 1))
-      : Math.min(sideAcross(input, metrics, em, across, 1), sideDown(input, metrics, down - (boards - 1) * gap, boards))
+      ? Math.min(sideAcross(input, metrics, em, across - (boards - 1) * gap, boards), sideDown(metrics, rowEm, down, 1))
+      : Math.min(sideAcross(input, metrics, em, across, 1), sideDown(metrics, rowEm, down - (boards - 1) * gap, boards))
   );
   if (!(side > 0)) {
     return null;
   }
-  const rowEm = rowEmFor(input, metrics, side);
   const barEm = metrics.barEmPerBoard * side;
   const barWidth = metrics.bar * barEm;
   const barsWidth = bars * (barWidth + m(g.besideBar));
@@ -687,7 +734,7 @@ function arranged(
     barEm,
     rowEm,
     aspect,
-    header: { x: left, y: m(g.pageTop), w: inside, h: m(metrics.header) },
+    header: { x: left, y: m(g.pageTop), w: inside, h: ms(metrics.header) },
     group,
     top,
     boards: boardBoxes,
@@ -710,10 +757,10 @@ function arranged(
  * can be kept it is: a page that may scroll runs on past the window instead,
  * and one that may not sets the panel's text smaller.
  */
-function groupFloor(input: LayoutInput, metrics: Metrics, em: number): number {
+function groupFloor(input: LayoutInput, metrics: Metrics, em: number, settingsEm: number): number {
   const g = metrics.gaps;
   const wide = 1 - 2 * g.pageSide * em;
-  const tall = input.aspect - (g.pageTop + metrics.header + g.underHeader + g.pageBottom) * em;
+  const tall = input.aspect - (g.pageTop + g.underHeader + g.pageBottom) * em - metrics.header * settingsEm;
   const shorter = Math.max(0, Math.min(wide, tall));
   return metrics.boardsShare * shorter * shorter;
 }
@@ -947,7 +994,7 @@ export function layout(input: LayoutInput, branches?: Map<string, { laid: Layout
   }
   const needs = needsOf(input, metrics);
   const rooms = panelRooms(input);
-  const floor = groupFloor(input, metrics, em);
+  const floor = groupFloor(input, metrics, em, settingsEm);
   const minBoard = input.minBoard ?? 0;
   const lowest = leastShare(input, settingsEm);
   const params = metrics.params;
@@ -1152,7 +1199,7 @@ function boardsOnly(
   settingsEm: number,
   branches?: Map<string, { laid: Layout; worth: number }>
 ): Layout {
-  const floor = groupFloor(input, metrics, em);
+  const floor = groupFloor(input, metrics, em, settingsEm);
   const minBoard = input.minBoard ?? 0;
   const none: PanelLeast = { below: 0, right: 0 };
   const flows = input.boards === 2 ? (["row", "column"] as const) : (["row"] as const);
@@ -1259,7 +1306,7 @@ export function minEmFor(widthPx: number, minEmPx = MIN_TEXT_PX): number {
 
 /** `scale` for a window so many pixels across and down: against 1400 × 950, the one the text is calibrated at. */
 export function scaleFor(widthPx: number, heightPx: number): number {
-  return Math.sqrt((widthPx * heightPx) / (1400 * 950));
+  return Math.sqrt((widthPx * heightPx) / (CALIBRATION_WIDTH_PX * CALIBRATION_HEIGHT_PX));
 }
 
 /** A box in pixels, for a window so many pixels wide. */

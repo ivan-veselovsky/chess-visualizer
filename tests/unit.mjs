@@ -57,8 +57,10 @@ import { asBoardEditorPosition, flipped, place, boardEditorProblems, boardEditor
 import { lineLabel, pageAround, pageLine } from "../src/chess/linePath.ts";
 import { figurine, isPieceGlyph, lettered } from "../src/chess/figurine.ts";
 import { titleOfPgn } from "../src/chess/gameTitle.ts";
-import { EXACT_POINTS, Lru, needsAt, ROW_EXTRA_WIDTHS, rowSizesFor, withPoint, withWidth } from "../src/app/panelNeeds.ts";
-import { DEFAULT_LAYOUT_PARAMS, DEFAULT_METRICS, flatNeeds, inPixels, layout, MIN_TEXT_PX, minBoardFor, minEmFor, panelRooms, regionsOf, scaleFor } from "../src/app/layout.ts";
+import { preferenceKeys } from "../src/app/clearPreferences.ts";
+import { EXACT_POINTS, Lru, needsAt, ROW_EXTRA_WIDTHS, ROW_SIZES, rowSizesFor, withPoint, withWidth } from "../src/app/panelNeeds.ts";
+import { DEFAULT_LAYOUT_PARAMS, DEFAULT_METRICS, flatNeeds, inPixels, layout as layoutOf, MIN_TEXT_PX, minBoardFor, minEmFor, panelRooms as panelRoomsOf, regionsOf, scaleFor } from "../src/app/layout.ts";
+import { TEST_LAYOUT_PARAMS, underTestParams } from "./testLayout.mjs";
 import { actionFor, bind, comboOf, defaultBindings, describeCombo, readBindings } from "../src/app/keyBindings.ts";
 import { DEFAULT_GLYPH_SET, glyphSetNamed, glyphSetsFrom, readGlyph, readShift } from "../src/visualization/glyphs.ts";
 import { readdirSync, readFileSync } from "node:fs";
@@ -67,6 +69,12 @@ import CLASSIC_GREEN_JSON from "../src/app/presets/settings-classic-green.json" 
 import { Chess } from "chess.js";
 import { admits, cutoffsAt, DEFAULT_KEEPING, healthOf, keptFor, lastSweepOf, nextSweep, pastKeeping, policyFrom, sweep } from "../worker/keeping.ts";
 import { pgnOf, withoutTokens } from "../worker/admin.ts";
+
+/* The layout as the tests lay it out: by the test's own parameters, not the app's defaults — see `testLayout.mjs`. */
+const layout = (input, branches) => layoutOf(underTestParams(input), branches);
+const panelRooms = (input) => panelRoomsOf(underTestParams(input));
+/* The page's text at 1400 × 950, as the tests have it. */
+const BASE_TEXT_PX = TEST_LAYOUT_PARAMS.baseText;
 
 /* Each check numbered, as the browser suites number theirs: see `check` in `browser.mjs`. */
 let passed = 0;
@@ -2668,23 +2676,23 @@ console.log("\nThe page's regions, from the window's shape\n");
   const asOnce = layout({ aspect: 600 / 1000, scrollable: true, boards: 2, bars: 2 });
   check("2000 × 1200 and 1000 × 600 are the same shape, and laid out the same, to the last decimal — but for a least text size",
     JSON.stringify(asTwice) === JSON.stringify(asOnce), `${JSON.stringify(asTwice.boards[0])} vs ${JSON.stringify(asOnce.boards[0])}`);
-  check("with no least size of its own for the text: 8000 × 4000 has text far over 16px",
+  check("with no least size of its own for the text: 8000 × 4000 has text far over the base",
     inPixels(layout({ aspect: 0.5, scrollable: true, boards: 1, bars: 2 }), 8000).em > 60);
 
   /* As the page was laid out by the stylesheet, on a desktop. */
   const desk = inPixels(layout({ aspect: 950 / 1400, scrollable: true, boards: 1, bars: 2, minEm: minEmFor(1400) }), 1400);
-  /* What the window leaves the board, down: all of it less the rows and the room round them, in 16px ems. */
+  /* What the window leaves the board, down: all of it less the rows and the room round them, in ems of the base. */
   const M = DEFAULT_METRICS;
-  const deskTall = (950 - 16 * (M.gaps.pageTop + M.header + M.gaps.underHeader + M.gaps.overBoards + M.gaps.pageBottom)) /
-    (1 + (M.topRow + M.bottomRow) * M.rowEmPerBoard);
-  /* Or as wide as the row leaves it, the panel beside it at its least, the
-     two bars beside it each their share of its side: whichever is the less. */
-  const deskWide = (1400 - 16 * (2 * M.gaps.pageSide + M.gaps.panel + 2 * M.gaps.besideBar + M.panelMinChars * M.charEm)) /
+  /* The rows' text the panel's own size, which at 1400 × 950 is the base. */
+  const deskTall = 950 - BASE_TEXT_PX * (M.gaps.pageTop + M.header + M.gaps.underHeader + M.gaps.overBoards + M.gaps.pageBottom + M.topRow + M.bottomRow);
+  /* Or as wide as the row leaves it, the panel beside it at its least — at the size its text was set at, which the costs
+     may have made a little smaller than its own — the two bars beside it each their share of its side: whichever is the less. */
+  const deskWide = (1400 - BASE_TEXT_PX * (2 * M.gaps.pageSide + M.gaps.panel + 2 * M.gaps.besideBar + M.panelMinChars * M.charEm * desk.panelScale)) /
     (1 + 2 * M.bar * M.barEmPerBoard);
   const deskSide = Math.min(deskTall, deskWide);
-  check("1400 × 950, one board: the panel beside it, the text 16px, the board as tall as the window leaves, nothing scrolling",
-    desk.panelPlace === "right" && !desk.scrolls && Math.abs(desk.em - 16) < 1e-6 && Math.abs(desk.boards[0].w - deskSide) < 1e-6,
-    `${desk.panelPlace}, ${desk.em}px, board ${desk.boards[0].w}`);
+  check("1400 × 950, one board: the panel beside it, the text the base, the board as tall as the window leaves, nothing scrolling",
+    desk.panelPlace === "right" && !desk.scrolls && Math.abs(desk.em - BASE_TEXT_PX) < 1e-6 && Math.abs(desk.boards[0].w - deskSide) < 1e-6,
+    `${desk.panelPlace}, ${desk.em}px, board ${desk.boards[0].w} for ${deskSide}, text at ${desk.panelScale}`);
   const twoDesk = layout({ aspect: 950 / 1400, scrollable: true, boards: 2, bars: 2 });
   check("and two boards: side by side, the panel under them", twoDesk.flow === "row" && twoDesk.panelPlace === "below", `${twoDesk.flow} ${twoDesk.panelPlace}`);
   /* The bars of men to the boards' scale, not the text's: a third of a
@@ -2696,17 +2704,33 @@ console.log("\nThe page's regions, from the window's shape\n");
     [desk, inPixels(twoDesk, 1400), tinyBars].every((laid) =>
       Math.abs(barShare(laid) - 64 / 536 / 3) < 1e-9 && Math.abs(laid.bars[0].w - M.bar * laid.barEm) < 1e-9),
     `${barShare(desk)}, ${barShare(twoDesk)}, ${barShare(tinyBars)}`);
-  /* And the rows over and under the boards the same: a sixth of a square,
-     their text — but read, so never under the least text there is. */
-  check("the rows over and under the boards a sixth of a square in text, as tall as that makes them",
-    [desk, inPixels(twoDesk, 1400)].every((laid) =>
-      Math.abs(laid.rowEm - (laid.boards[0].w * 64) / 536 / 6) < 1e-9 && Math.abs(laid.top.h - M.topRow * laid.rowEm) < 1e-9 &&
+  /* The rows over and under the boards not so: their text the panel's own size, f₀, whatever the boards' — text to be
+     read, as the panel's is — and so never under the least text there is. */
+  const monitorRows = inPixels(layout({ aspect: 1440 / 2560, scrollable: true, boards: 2, bars: 2, minEm: minEmFor(2560), scale: scaleFor(2560, 1440) }), 2560);
+  check("the rows over and under the boards in the panel's own size of text, as tall as that makes them",
+    [desk, inPixels(twoDesk, 1400), tinyBars, monitorRows].every((laid) =>
+      Math.abs(laid.rowEm - laid.settingsEm) < 1e-9 && Math.abs(laid.top.h - M.topRow * laid.rowEm) < 1e-9 &&
         Math.abs(laid.bottom.h - M.bottomRow * laid.rowEm) < 1e-9),
-    `${desk.rowEm}px beside ${desk.boards[0].w}px`);
-  check("and beside boards too small for that, the least text there is, and the boards what the rows leave",
-    Math.abs(tinyBars.rowEm - MIN_TEXT_PX) < 1e-9 && tinyBars.rowEm > (tinyBars.boards[0].w * 64) / 536 / 6 &&
-      tinyBars.bottom.y + tinyBars.bottom.h <= tinyBars.panel.y + 1e-6,
+    `${desk.rowEm} / ${desk.settingsEm}, ${monitorRows.rowEm} / ${monitorRows.settingsEm}`);
+  check("and on a small window, never under the least text there is, and the boards what the rows leave",
+    tinyBars.rowEm >= MIN_TEXT_PX - 1e-9 && tinyBars.bottom.y + tinyBars.bottom.h <= tinyBars.panel.y + 1e-6,
     `${tinyBars.rowEm}px beside ${tinyBars.boards[0].w}px`);
+  /* The base the reader sets: the page's text and the panel's, and so the rows', from it — the boards none the larger for
+     larger text. */
+  const baseAt = (baseText) => inPixels(layout({ aspect: 950 / 1400, scrollable: false, boards: 1, bars: 2, minEm: minEmFor(1400),
+    scale: 1, metrics: { params: { baseText } } }), 1400);
+  const [base14, base24] = [baseAt(14), baseAt(24)];
+  check("a base set in the layout's parameters: the page's text, the panel's own and the rows' that many pixels at 1400 × 950",
+    [[base14, 14], [base24, 24]].every(([laid, px]) => Math.abs(laid.em - px) < 1e-9 && Math.abs(laid.settingsEm - px) < 1e-9 && Math.abs(laid.rowEm - px) < 1e-9) &&
+      base24.boards[0].w <= base14.boards[0].w + 1e-9,
+    `${base14.em} ${base14.settingsEm} ${base14.rowEm}, ${base24.em} ${base24.settingsEm} ${base24.rowEm}`);
+  check("and never under the least text there is, whatever is set",
+    Math.abs(baseAt(0).em - MIN_TEXT_PX) < 1e-9, String(baseAt(0).em));
+  /* The tests' parameters every one the app has, and no other: one the app gains later is to be given its value here,
+     rather than coming into every test at whatever the app's default is then. See `testLayout.mjs`. */
+  check("the tests' layout parameters name every one of the app's, and nothing else",
+    JSON.stringify(Object.keys(TEST_LAYOUT_PARAMS).sort()) === JSON.stringify(Object.keys(DEFAULT_LAYOUT_PARAMS).sort()),
+    `${Object.keys(TEST_LAYOUT_PARAMS).sort()} vs ${Object.keys(DEFAULT_LAYOUT_PARAMS).sort()}`);
   /* Scrolling a nuisance: had only where it buys boards larger by enough to pay its costs. */
   const wide = layout({ aspect: 1080 / 2560, scrollable: true, boards: 2, bars: 2 });
   check("a wide screen fits two boards and the panel beside them, with nothing to scroll",
@@ -2728,7 +2752,7 @@ console.log("\nThe page's regions, from the window's shape\n");
   };
   /* What a layout is worth, written out again here rather than taken from the code: B, held to E's floor, over the costs. */
   const worth = (laid, asked = {}) => {
-    const params = { ...DEFAULT_LAYOUT_PARAMS, ...asked };
+    const params = { ...TEST_LAYOUT_PARAMS, ...asked };
     const down = laid.scrollAxis === "down" ? (laid.height - laid.aspect) / laid.aspect : 0;
     const across = laid.scrollAxis === "across" ? laid.width - 1 : 0;
     const stacked = laid.flow === "column" && laid.boards.length === 2 ? 1 : 0;
@@ -2765,10 +2789,10 @@ console.log("\nThe page's regions, from the window's shape\n");
      panel beside them — scrolling would not buy the boards enough — and at
      least its least number of characters wide. */
   const wideish = layout({ aspect: 970 / 1905, scrollable: true, boards: 2, bars: 1, minEm: minEmFor(1905), scale: scaleFor(1905, 970), metrics: { bottomRow: 1.55 } });
-  check("1905 × 970, two boards: the panel beside them, at least its least number of characters wide",
+  check("1905 × 970, two boards: the panel beside them, at least its least number of characters wide at the size its text is set at",
     wideish.panelPlace === "right" && !wideish.scrolls &&
-      wideish.panel.w >= M.panelMinChars * M.charEm * wideish.settingsEm - 1e-9,
-    `${wideish.panelPlace}, panel ${wideish.panel.w * 1905} beside boards ${wideish.boards[0].w * 1905}`);
+      wideish.panel.w >= M.panelMinChars * M.charEm * wideish.settingsEm * wideish.panelScale - 1e-9,
+    `${wideish.panelPlace}${wideish.scrolls ? " scrolling" : ""}, panel ${wideish.panel.w * 1905} beside boards ${wideish.boards[0].w * 1905}, text at ${wideish.panelScale}`);
 
   /* The panel's text: `settingsSize` of the page's up to the window it is
      calibrated at, and past it growing as the square root of what the page's
@@ -2777,7 +2801,7 @@ console.log("\nThe page's regions, from the window's shape\n");
   const at = (w, h) => inPixels(layout({ aspect: h / w, scrollable: true, boards: 2, bars: 2, minEm: minEmFor(w), scale: scaleFor(w, h) }), w);
   const laptop = at(1366, 768), calibrated = at(1400, 950), monitor = at(2560, 1440);
   check("the panel's text its share of the page's up to 1400 × 950",
-    Math.abs(laptop.settingsEm - SIZE * laptop.em) < 1e-9 && Math.abs(calibrated.settingsEm - 16 * SIZE) < 1e-9, `${laptop.settingsEm} vs ${laptop.em}, ${calibrated.settingsEm}`);
+    Math.abs(laptop.settingsEm - SIZE * laptop.em) < 1e-9 && Math.abs(calibrated.settingsEm - BASE_TEXT_PX * SIZE) < 1e-9, `${laptop.settingsEm} vs ${laptop.em}, ${calibrated.settingsEm}`);
   check("and past it the page's over the square root of how much larger the window is",
     Math.abs(monitor.settingsEm - (SIZE * monitor.em) / Math.sqrt(scaleFor(2560, 1440))) < 1e-9, `${monitor.settingsEm} vs ${monitor.em}`);
   check("so the panel's least width is a smaller share of 2560 × 1440 than of 1400 × 950",
@@ -2806,12 +2830,13 @@ console.log("\nThe page's regions, from the window's shape\n");
       return layout({ ...shape, needs: tabs(shape, 2560, 512, 2000) }).panelPlace === "below";
     })());
   /* But a window too short for the tabs either way, not scrolling: beside the boards, which leaves them the larger, the
-     tabs scrolling there as they would under them — rather than the boards held at E's floor over a strip of a panel. */
+     tabs scrolling there or their text set smaller, whichever the costs make it — rather than the boards held at E's
+     floor over a strip of a panel. */
   const shortShape = { aspect: 445 / 1656, scrollable: false, boards: 2, bars: 2, minEm: minEmFor(1656), scale: scaleFor(1656, 445), minBoard: minBoardFor(1656, 536 / 64) };
   const short = inPixels(layout({ ...shortShape, needs: tabs(shortShape, 1656, 454, 400) }), 1656);
-  check("a window too short for the tabs, not scrolling: the panel beside the boards, the boards over 300px",
-    short.panelPlace === "right" && short.flow === "row" && short.boards[0].w > 300 && short.panelScrolls,
-    JSON.stringify({ place: short.panelPlace, flow: short.flow, board: short.boards[0].w, panel: short.panel }));
+  check("a window too short for the tabs, not scrolling: the panel beside the boards, the boards over 300px, its tabs scrolling or set smaller",
+    short.panelPlace === "right" && short.flow === "row" && short.boards[0].w > 300 && (short.panelScrolls || short.panelScale < 1),
+    JSON.stringify({ place: short.panelPlace, flow: short.flow, board: short.boards[0].w, panel: short.panel, scale: short.panelScale }));
 
   /* A page that may not scroll, in a window too small for the panel's least
      room and the boards' floor both: the panel's text set smaller to fit
@@ -2832,17 +2857,17 @@ console.log("\nThe page's regions, from the window's shape\n");
       Math.abs(cramped.panel.y + cramped.panel.h - (1920 - cramped.em * DEFAULT_METRICS.gaps.pageBottom)) < 1e-6 &&
       crampedUnits.panelScale < 1 && Math.abs(crampedUnits.panelScale - (crampedUnits.panel.h * 1080) / 1500) < 1e-3 && !crampedUnits.panelScrolls,
     JSON.stringify({ area: areaOf(crampedUnits), floor: floorOf(crampedUnits), panel: cramped.panel, scale: crampedUnits.panelScale }));
-  /* 1400 × 950, not scrolling, the tabs wanting 600px either way: a smaller text made cheap, two boards side by side and the
-     panel's text set smaller beside them; the tabs scrolling made cheap instead — half what they cost by default, what the
-     page's scrolling costs — the boards larger, the panel under them at its own size of text, and its tabs scrolling there. */
+  /* 1400 × 950, not scrolling, the tabs wanting 600px either way: a smaller text made cheap, the panel's text set smaller;
+     the tabs scrolling made cheap instead — half what they cost by default, what the page's scrolling costs, and the text
+     dear, at 2 — the text
+     larger than that, whether whole with the tabs scrolling or set smaller by less: which, is the costs' to say. */
   const laptopShape = { aspect: 950 / 1400, scrollable: false, boards: 2, bars: 2, minEm: minEmFor(1400), scale: scaleFor(1400, 950),
     minBoard: minBoardFor(1400, 536 / 64) };
   const laptopNeeds = tabs(laptopShape, 1400, 600, 600);
   const smallerText = layout({ ...laptopShape, needs: laptopNeeds, metrics: { params: { text: 0.5 } } });
-  const dearText = layout({ ...laptopShape, needs: laptopNeeds, metrics: { params: { panelDown: 1, panelAcross: 2 } } });
-  check("a smaller text weighed against the tabs scrolling: the text made cheap, set smaller; the scrolling made cheap, the text whole and the tabs scrolling, the boards larger",
-    smallerText.panelScale < 1 && !smallerText.panelScrolls && dearText.panelScale === 1 && dearText.panelScrolls && dearText.panelDown > 0 &&
-      dearText.boards[0].w > smallerText.boards[0].w,
+  const dearText = layout({ ...laptopShape, needs: laptopNeeds, metrics: { params: { panelDown: 1, panelAcross: 2, text: 2 } } });
+  check("a smaller text weighed against the tabs scrolling: the text made cheap, set smaller; the scrolling made cheap, the text the larger",
+    smallerText.panelScale < 1 && !smallerText.panelScrolls && dearText.panelScale > smallerText.panelScale,
     `${smallerText.flow} ${smallerText.panelPlace} at ${smallerText.panelScale}, ${dearText.flow} ${dearText.panelPlace} at ${dearText.panelScale}, scrolling ${dearText.panelDown}`);
   const phoneShape = { ...crampedShape, aspect: 640 / 360, minEm: minEmFor(360), scale: scaleFor(360, 640), minBoard: floor };
   const atLeast = layout({ ...phoneShape, needs: tabs(phoneShape, 360, 560) });
@@ -2967,8 +2992,15 @@ console.log("\nThe page's regions, from the window's shape\n");
   check("wider than the widest measured, and larger than the largest size: the nearest, in ems",
     near(needsAt(table, 2000, 10).height, 450) && near(needsAt(table, 4000, 40).height, 40 * 44), `${needsAt(table, 2000, 10).height} ${needsAt(table, 4000, 40).height}`);
   check("the sizes a table needs rows at: either side of the least and of the own, and all between",
-    JSON.stringify(rowSizesFor(8, 12)) === "[8,10,13]" && JSON.stringify(rowSizesFor(9, 9)) === "[8,10]" && JSON.stringify(rowSizesFor(8, 50)) === "[8,10,13,17,22,28,36]",
-    `${JSON.stringify(rowSizesFor(8, 12))} ${JSON.stringify(rowSizesFor(9, 9))} ${JSON.stringify(rowSizesFor(8, 50))}`);
+    [[8, 12], [9, 9], [9, 17], [8, 50]].every(([least, most]) => {
+      const sizes = rowSizesFor(least, most);
+      const inRange = least >= ROW_SIZES[0] && most <= ROW_SIZES[ROW_SIZES.length - 1];
+      return sizes.every((f, at) => at === 0 || f > sizes[at - 1]) && sizes.every((f) => ROW_SIZES.includes(f)) &&
+        (!inRange || (sizes[0] <= least && sizes[sizes.length - 1] >= most)) &&
+        /* And none but those needed: every size strictly inside the outer two. */
+        ROW_SIZES.filter((f) => f > sizes[0] && f < sizes[sizes.length - 1]).length === sizes.length - 2;
+    }),
+    [[8, 12], [9, 9], [9, 17], [8, 50]].map(([least, most]) => JSON.stringify(rowSizesFor(least, most))).join(" "));
   /* A row taking widths of windows: in their places, and never more than so many past its own. */
   let row = table.rows[0];
   let added = [];
@@ -3249,11 +3281,12 @@ console.log("\nBoards only: no panel, the boards the whole page\n");
   }
   check("with no panel, whatever the window: no panel, nothing scrolling though the page may, nothing past the window, boards no smaller than with it",
     trouble.length === 0, trouble.join("; "));
-  /* Two boards on a desktop have the panel under them, which takes from their height: without it, they are larger. */
+  /* Two boards on a desktop with the panel under them, on the page, take from their height: without it, they are larger.
+     Not where the panel runs on past the window's foot instead — then it takes nothing from them. */
   const desk = layout(inputOf(shapes[0], false));
   const deskPanelled = layout(inputOf(shapes[0], true));
   check("two boards on a desktop take the room the panel had under them",
-    deskPanelled.panelPlace === "below" ? desk.boards[0].w > deskPanelled.boards[0].w : desk.boards[0].w >= deskPanelled.boards[0].w,
+    deskPanelled.panelPlace === "below" && !deskPanelled.scrolls ? desk.boards[0].w > deskPanelled.boards[0].w : desk.boards[0].w >= deskPanelled.boards[0].w,
     `${desk.boards[0].w} vs ${deskPanelled.boards[0].w}, the panel ${deskPanelled.panelPlace}`);
 
   /* The stacking still weighed: a tall phone, two boards. With stacking free they go one over the other; dear enough, side by side. */
@@ -3283,6 +3316,19 @@ console.log("\nThe keys for full screen, boards only and a draw's answers\n");
   check("and B, pressed, asks for boards only", actionFor(keys, { key: "b", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === "boardsOnly");
   check("and F, on its own, for full screen", keys.fullScreen.key === "f" && !keys.fullScreen.shift &&
     actionFor(keys, { key: "f", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === "fullScreen");
+}
+
+/* Clearing the saved preferences: everything of the app's but its games. */
+{
+  const held = ["cv.stash", "cv.name", "cv.game.-123456789w", "cv.game.123456789b", "cv.settings", "cv.layout-params", "cv.panel-needs",
+    "cv.boards-only", "cv.keys", "cv.log", "cv.some-later-one", "somebody-else", "theme"];
+  const thrown = preferenceKeys(held);
+  check("clearing the preferences: the stashes, the name and every game seat kept",
+    ["cv.stash", "cv.name", "cv.game.-123456789w", "cv.game.123456789b"].every((key) => !thrown.includes(key)), JSON.stringify(thrown));
+  check("and every other key of the app's thrown away, one added later too, and nobody else's",
+    JSON.stringify(thrown) === JSON.stringify(held.filter((key) => key.startsWith("cv.") && key !== "cv.stash" && key !== "cv.name" && !key.startsWith("cv.game."))) &&
+      !thrown.includes("somebody-else") && !thrown.includes("theme") && thrown.includes("cv.some-later-one"),
+    JSON.stringify(thrown));
 }
 
 console.log(`\n  ${passed} passed, ${failed} failed${failures.length === 0 ? "" : `: ${failures.join(", ")}`}\n`);

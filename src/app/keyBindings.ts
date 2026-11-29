@@ -11,13 +11,13 @@
 
 /** What a key can be asked to do: walk the game on the board, or do something about the live game. */
 export type WalkAction = "previous" | "next" | "first" | "last" | "tourBack" | "tourForward" | "play";
-export type LiveAction = "resign" | "offerDraw" | "takeback" | "undoTakeback" | "acceptDraw" | "declineDraw";
+export type LiveAction = "resign" | "confirmResign" | "offerDraw" | "takeback" | "undoTakeback" | "acceptDraw" | "declineDraw";
 /** How the page is shown: boards only, or the panel with them. Any time, whatever is on the board. */
 export type ViewAction = "fullScreen" | "boardsOnly";
 export type KeyAction = WalkAction | ViewAction | LiveAction;
 
 export const WALK_ACTIONS: readonly WalkAction[] = ["previous", "next", "first", "last", "tourBack", "tourForward", "play"];
-export const LIVE_ACTIONS: readonly LiveAction[] = ["resign", "offerDraw", "takeback", "undoTakeback", "acceptDraw", "declineDraw"];
+export const LIVE_ACTIONS: readonly LiveAction[] = ["resign", "confirmResign", "offerDraw", "takeback", "undoTakeback", "acceptDraw", "declineDraw"];
 export const VIEW_ACTIONS: readonly ViewAction[] = ["fullScreen", "boardsOnly"];
 /** Every one of them, in one list: no two share a key, whichever list they are in. */
 export const KEY_ACTIONS: readonly KeyAction[] = [...WALK_ACTIONS, ...VIEW_ACTIONS, ...LIVE_ACTIONS];
@@ -65,8 +65,10 @@ export function onMac(): boolean {
  * — except on a Mac, which takes those for moving between desktops, where
  * they are Home and End: Fn and an arrow on a Mac's own keyboard.
  *
- * In a live game: Shift+R resigns — with Shift, as a game given up is not
- * taken back, and a key brushed on the way to another should not end it — 2
+ * In a live game: Shift+R asks to resign and Shift+Y, Yes, answers it — with
+ * Shift, as a game given up is not taken back, and a key brushed on the way
+ * to another should not end it; two keys and not the one twice, so that a
+ * key pressed twice by a hand in a hurry asks and no more — 2
  * offers a draw, the game shared between the two; Backspace takes a move
  * back, as it takes back a character, and Delete undoes the takeback.
  */
@@ -83,6 +85,7 @@ export function defaultBindings(mac = onMac()): KeyBindings {
     fullScreen: combo("f"),
     boardsOnly: combo("b"),
     resign: combo("r", { shift: true }),
+    confirmResign: combo("y", { shift: true }),
     offerDraw: combo("2"),
     takeback: combo("Backspace"),
     undoTakeback: combo("Delete"),
